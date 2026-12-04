@@ -51,6 +51,13 @@ export default function General() {
   );
   const [acpPort, setAcpPort] = useState<number>(appInfo?.acp?.port || 0);
   const [requestLogEnabled, setRequestLogEnabled] = useState(false);
+  const [chatRetryExtraMinutes, setChatRetryExtraMinutes] = useState<string>(
+    String(appInfo?.chatRetryExtraMinutes ?? 0),
+  );
+
+  useEffect(() => {
+    setChatRetryExtraMinutes(String(appInfo?.chatRetryExtraMinutes ?? 0));
+  }, [appInfo?.chatRetryExtraMinutes]);
 
   useEffect(() => {
     window.electron.requestLog
@@ -109,6 +116,15 @@ export default function General() {
     await window.electron.app.saveSettings({
       id: 'preventSleepInterval',
       value,
+    });
+    await getAppInfo();
+  };
+
+  const onChangeChatRetryExtraMinutes = async (value: string) => {
+    const minutes = Number(value);
+    await window.electron.app.saveSettings({
+      id: 'chatRetryExtraMinutes',
+      value: Number.isFinite(minutes) && minutes > 0 ? minutes : 0,
     });
     await getAppInfo();
   };
@@ -203,6 +219,25 @@ export default function General() {
               </SelectContent>
             </Select>
           </div>
+        </Field>
+
+        <Field>
+          <FieldLabel>{t('settings.chat_retry_extra_minutes')}</FieldLabel>
+          <div className="flex flex-row items-center gap-2">
+            <Input
+              type="number"
+              className="w-[100px]"
+              min={0}
+              step={1}
+              value={chatRetryExtraMinutes}
+              onChange={(e) => setChatRetryExtraMinutes(e.target.value)}
+              onBlur={() => onChangeChatRetryExtraMinutes(chatRetryExtraMinutes)}
+            />
+            <Label>{t('settings.minutes')}</Label>
+          </div>
+          <FieldDescription>
+            {t('settings.chat_retry_extra_minutes_desc')}
+          </FieldDescription>
         </Field>
 
         <Field>

@@ -162,6 +162,11 @@ const BACKGROUND_AGENT_COMPLETION_TRIGGER = 'background-agent-completed';
 const BACKGROUND_COMPLETION_TRIGGER = 'background-completed';
 const CHAT_RETRY_DELAYS = [2000, 4000, 8000] as const;
 
+const getChatRetryDelays = (extraMinutes?: number): number[] =>
+  extraMinutes && extraMinutes > 0
+    ? [...CHAT_RETRY_DELAYS, extraMinutes * 60 * 1000]
+    : [...CHAT_RETRY_DELAYS];
+
 const isBackgroundCompletionTrigger = (trigger?: string) =>
   trigger === BACKGROUND_BASH_COMPLETION_TRIGGER ||
   trigger === BACKGROUND_AGENT_COMPLETION_TRIGGER ||
@@ -1262,6 +1267,7 @@ class MastraManager extends BaseManager {
 
     let requestContext;
     const retryState: { attempt: number; streamError?: Error } = { attempt: 0 };
+    const retryDelays = getChatRetryDelays(appInfo?.chatRetryExtraMinutes);
     let skipTitleGeneration = isBackgroundCompletionTrigger(trigger);
     try {
       // const info = modelsData[provider.type]?.models[_modeId] || {};
@@ -2127,16 +2133,16 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
           if (err instanceof CompactHistoryTooShortError) {
             throw err;
           }
-          if (retryState.attempt >= CHAT_RETRY_DELAYS.length) {
+          if (retryState.attempt >= retryDelays.length) {
             throw err;
           }
 
           retryState.attempt += 1;
-          const delay = CHAT_RETRY_DELAYS[retryState.attempt - 1];
+          const delay = retryDelays[retryState.attempt - 1];
           const errorMessage =
             err instanceof Error ? err.message : String(err || 'Unknown error');
           console.warn(
-            `Chat ${chatId} failed; retrying ${retryState.attempt}/${CHAT_RETRY_DELAYS.length} in ${delay}ms`,
+            `Chat ${chatId} failed; retrying ${retryState.attempt}/${retryDelays.length} in ${delay}ms`,
             err,
           );
           appManager.sendEvent(`chat:event:${chatId}`, {
@@ -2145,7 +2151,7 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
               type: 'data-chat-retry',
               data: {
                 attempt: retryState.attempt,
-                maxRetries: CHAT_RETRY_DELAYS.length,
+                maxRetries: retryDelays.length,
                 delay,
                 error: errorMessage,
               },
