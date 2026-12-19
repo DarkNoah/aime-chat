@@ -26,9 +26,10 @@ import {
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import {
-  getSkillDisplayName,
   getSkillSearchKeywords,
   SkillSummary,
+  useSkillDisplayName,
+  useSkillGroupName,
 } from '../skills-ui/skill-metadata';
 import { Badge } from '../ui/badge';
 
@@ -138,6 +139,8 @@ export const ChatToolSelector = ({
   const { value = [], onChange, showGoal = false, threadId } = props;
   const [loading, setLoading] = useState(false);
   const { t } = useTranslation();
+  const skillName = useSkillDisplayName();
+  const skillGroupName = useSkillGroupName();
   const [data, setData] = useState<{
     [ToolType.MCP]: Tool[];
     [ToolType.SKILL]: Tool[];
@@ -411,14 +414,18 @@ export const ChatToolSelector = ({
                       className="[&_[cmdk-group]]:px-0"
                     >
                       <CommandItem
-                        value={`${tool.id} ${tool.name} ${tool.skills
-                          .flatMap(getSkillSearchKeywords)
+                        value={`${tool.id} ${tool.name} ${skillGroupName(
+                          tool.name,
+                        )} ${tool.skills
+                          .flatMap((skill) =>
+                            getSkillSearchKeywords(skill, skillName(skill)),
+                          )
                           .join(' ')}`}
                         onSelect={() =>
                           onChange?.(toggleSkillGroupSelection(value, tool))
                         }
                       >
-                        {tool.name}
+                        {skillGroupName(tool.name)}
                         {renderAutoLoadBadge(tool)}
                         {renderSkillGroupCheckIcon(tool)}
                       </CommandItem>
@@ -452,9 +459,9 @@ export const ChatToolSelector = ({
                             <ToggleGroupItem
                               key={skill.id}
                               value={skill.id}
-                              aria-label={getSkillDisplayName(skill)}
+                              aria-label={skillName(skill)}
                             >
-                              {getSkillDisplayName(skill)}
+                              {skillName(skill)}
                             </ToggleGroupItem>
                           ))}
                         </ToggleGroup>
@@ -464,7 +471,7 @@ export const ChatToolSelector = ({
                     <CommandItem
                       key={tool.id}
                       value={tool.id}
-                      keywords={getSkillSearchKeywords(tool)}
+                      keywords={getSkillSearchKeywords(tool, skillName(tool))}
                       onSelect={() => handleSelect(tool)}
                       className="items-start py-2"
                     >

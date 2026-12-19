@@ -107,6 +107,8 @@ export class AppInfo {
   };
   acp: ACPInfo;
   preventSleepInterval: PreventSleepInterval;
+  /** 2/4/8 秒重试之后追加的一次重试间隔（分钟），0 表示不追加 */
+  chatRetryExtraMinutes: number;
   assistantSoul: AssistantSoulSettings;
   windowMode: WindowModeState;
   /** 跳过全局 HTTPS 不安全证书校验 */

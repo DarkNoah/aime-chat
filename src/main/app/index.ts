@@ -274,6 +274,14 @@ class AppManager extends BaseManager {
     return this.defaultPreventSleepInterval;
   }
 
+  private getChatRetryExtraMinutes(value?: unknown): number {
+    const minutes = Number(value);
+    if (!Number.isFinite(minutes) || minutes <= 0) {
+      return 0;
+    }
+    return minutes;
+  }
+
   private getPreventSleepIntervalMs(interval: PreventSleepInterval): number | null {
     switch (interval) {
       case '5m':
@@ -330,6 +338,9 @@ class AppManager extends BaseManager {
     const preventSleepInterval = this.getPreventSleepInterval(
       settings.find((x) => x.id === 'preventSleepInterval')?.value,
     );
+    const chatRetryExtraMinutes = this.getChatRetryExtraMinutes(
+      settings.find((x) => x.id === 'chatRetryExtraMinutes')?.value,
+    );
     const appLocale = app.getSystemLocale().toLowerCase();
     const language = settings.find((x) => x.id === 'language')?.value || appLocale || 'en-us';
     const theme = process.env.THEME || nativeTheme.themeSource;
@@ -379,6 +390,7 @@ class AppManager extends BaseManager {
       },
       acp,
       preventSleepInterval,
+      chatRetryExtraMinutes,
       assistantSoul,
       windowMode: this.windowModeController.getState(),
       insecureTls: isInsecureTlsEnabled(),
@@ -527,6 +539,26 @@ class AppManager extends BaseManager {
       readSvg(provider) ?? readSvg(provider.replace(/_/g, '-')) ?? null;
     providerLogoCache.set(provider, svg);
     return svg;
+  }
+
+  @channel(AppChannel.GetEntityIcon)
+  public async getEntityIcon(
+    kind: 'agents' | 'skills',
+    name: string,
+  ): Promise<string | null> {
+    if (kind !== 'agents' && kind !== 'skills') return null;
+    // name 来自 agent/skill id，禁止路径分隔符防止路径穿越
+    if (!name || /[\\/\0]/.test(name) || name === '.' || name === '..') {
+      return null;
+    }
+    try {
+      const data = await fs.promises.readFile(
+        getAssetPath('icons', kind, `${name}.jpg`),
+      );
+      return `data:image/jpeg;base64,${data.toString('base64')}`;
+    } catch {
+      return null;
+    }
   }
 
   @channel(AppChannel.GetFileInfo)

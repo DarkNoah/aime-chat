@@ -26,11 +26,17 @@ export default class MenuBuilder {
     this.mainWindow = mainWindow;
   }
 
-  buildMenu(): Menu {
+  buildMenu(): Menu | null {
     const isDev =
       process.env.NODE_ENV === 'development' ||
       process.env.DEBUG_PROD === 'true';
     this.setupContextMenu(isDev);
+
+    // macOS 的应用菜单位于系统菜单栏，移除会导致 Cmd+C/V 等编辑快捷键失效
+    if (!isDev && process.platform !== 'darwin') {
+      Menu.setApplicationMenu(null);
+      return null;
+    }
 
     const template =
       process.platform === 'darwin'

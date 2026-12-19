@@ -78,13 +78,19 @@ import { providersManager } from '../providers';
 import { CreatePlan } from './common/create-plan';
 import { readSkillPackageMetadata } from '../utils/skill-metadata';
 import { InteractiveHtml } from './common/interactive-html';
-import { hasHiddenPathSegment } from './skill-path';
+import {
+  getSkillGroupDirName,
+  hasHiddenPathSegment,
+  isSamePathOrInside,
+} from './skill-path';
 import { getSkills } from '../utils/skills';
 import { projectManager } from '../project';
 import {
   combineAbortSignals,
   getPtcExecutionAbortSignal,
 } from './code/ptc-execution-abort';
+import { loadMcpTools, type McpClientState } from './mcp/client-tools';
+import { appLog } from '../app/logger';
 interface BuiltInToolContext {
   tool: BaseTool;
   abortController: AbortController;
@@ -96,12 +102,7 @@ type BuiltInTool = Omit<BaseTool & BaseToolkit, 'id'> & {
 };
 
 class ToolsManager extends BaseManager {
-  mcpClients: {
-    mcp: MCPClient;
-    status: McpClientStatus;
-    error?: Error;
-    id: string;
-  }[];
+  mcpClients: McpClientState[];
 
   builtInTools: BuiltInTool[] = [];
 
@@ -122,6 +123,12 @@ class ToolsManager extends BaseManager {
     status: McpClientStatus,
     error?: Error,
   ) {
+    if (status === 'error' && error) {
+      appLog.write('error', '[mcp] client failed', {
+        id,
+        message: error.message,
+      });
+    }
     await appManager.sendEvent(McpEvent.McpClientUpdated, {
       id,
       status,
@@ -679,7 +686,7 @@ class ToolsManager extends BaseManager {
       this.mcpClients.forEach(async (mcpClient) => {
         if (mcpClient.status === 'starting') {
           try {
-            mcpClient.mcp.tools = await mcpClient.mcp.listTools();
+            await loadMcpTools(mcpClient);
             mcpClient.status = 'running';
           } catch (error: any) {
             mcpClient.status = 'error';
@@ -705,6 +712,7 @@ class ToolsManager extends BaseManager {
     await Promise.allSettled(
       clients.map(async (client) => {
         await client.mcp.disconnect();
+        client.tools = undefined;
         client.status = 'stopped';
         client.error = undefined;
       }),
@@ -818,7 +826,7 @@ class ToolsManager extends BaseManager {
       await oldMcpClient.mcp.disconnect();
     }
     this.mcpClients = this.mcpClients.filter((x) => x.id !== _id);
-    const mcpClient = {
+    const mcpClient: McpClientState = {
       id: _id,
       mcp,
       status: (shouldBeActive ? 'starting' : 'stopped') as McpClientStatus,
@@ -857,7 +865,7 @@ class ToolsManager extends BaseManager {
     if (shouldBeActive) {
       void (async () => {
         try {
-          mcpClient.mcp.tools = await mcpClient.mcp.listTools();
+          await loadMcpTools(mcpClient);
           mcpClient.status = 'running';
           mcpClient.error = undefined;
         } catch (error: any) {
@@ -1103,7 +1111,7 @@ class ToolsManager extends BaseManager {
         )
         .map((tool) => {
           const mcpClient = this.mcpClients.find((x) => x.id === tool.id);
-          const mcpTools = mcpClient?.mcp?.tools ?? {};
+          const mcpTools = mcpClient?.tools ?? {};
           return {
             id: tool.id,
             name: tool.name,
@@ -1168,12 +1176,23 @@ class ToolsManager extends BaseManager {
             : 'stopped',
         isActive: tools.find((x) => x.id === tool.id)?.isActive,
       })),
-      [ToolType.BUILD_IN]: this.builtInTools.filter(x => !x.isHidden).map((tool) => ({
-        id: tool.id,
-        name: tool.id.substring(ToolType.BUILD_IN.length + 1),
-        description: tool.description,
-        isActive: tools.find((x) => x.id === tool.id)?.isActive,
-      })),
+      [ToolType.BUILD_IN]: this.builtInTools
+        .filter((x) => !x.isHidden)
+        .map((tool) => ({
+          id: tool.id,
+          name: tool.id.substring(ToolType.BUILD_IN.length + 1),
+          description: tool.description,
+          isActive: tools.find((x) => x.id === tool.id)?.isActive,
+          isToolkit: Boolean(tool.isToolkit),
+          fakeMcp: Boolean(tool.fakeMcp),
+          tools: tool.isToolkit
+            ? tool.tools.map((subTool) => ({
+                id: subTool.id,
+                name: subTool.id,
+                description: subTool.description,
+              }))
+            : undefined,
+        })),
     };
   }
 
@@ -1209,10 +1228,10 @@ class ToolsManager extends BaseManager {
       let prompts;
       if (tool.isActive) {
         try {
-          if (!mcp.mcp.tools) {
-            mcp.mcp.tools = await mcp.mcp.listTools();
+          if (!mcp.tools) {
+            await loadMcpTools(mcp);
           }
-          tools = mcp.mcp.tools;
+          tools = mcp.tools;
 
           version = mcp.mcp.mcpClientsById.get(tool.name)?.client
             ?._serverVersion?.version;
@@ -1276,6 +1295,7 @@ class ToolsManager extends BaseManager {
           name: __tool.id.substring(ToolType.BUILD_IN.length + 1),
           description: __tool?.description,
           isToolkit: true,
+          fakeMcp: __tool.fakeMcp,
           tools: __tool.tools.map((t) => {
             return {
               id: t.id,
@@ -1322,21 +1342,22 @@ class ToolsManager extends BaseManager {
         if (mcp) {
           if (tool.isActive) {
             await mcp.mcp.disconnect();
+            mcp.tools = undefined;
             mcp.status = 'stopped';
             mcp.error = undefined;
           } else {
+            mcp.status = 'starting';
             await this.sendMcpClientUpdatedEvent(id, 'starting', undefined);
             try {
-              const tools = await mcp.mcp.listTools();
-              mcp.mcp.tools = tools;
+              await loadMcpTools(mcp);
               mcp.status = 'running';
               mcp.error = undefined;
               await this.sendMcpClientUpdatedEvent(id, 'running', undefined);
             } catch (err) {
               mcp.status = 'error';
-              mcp.error = err.message;
+              mcp.error = err instanceof Error ? err : new Error(String(err));
               await this.sendMcpClientUpdatedEvent(id, mcp.status, mcp.error);
-              throw new Error('MCP client start failed');
+              throw mcp.error;
             }
           }
         } else {
@@ -1406,8 +1427,7 @@ class ToolsManager extends BaseManager {
         mcp.status = 'starting';
         await this.sendMcpClientUpdatedEvent(id, 'starting', undefined);
         try {
-          const tools = await mcp.mcp.listTools();
-          mcp.mcp.tools = tools;
+          await loadMcpTools(mcp);
           mcp.status = 'running';
           mcp.error = undefined;
           await this.sendMcpClientUpdatedEvent(id, mcp.status, undefined);
@@ -1448,7 +1468,7 @@ class ToolsManager extends BaseManager {
     if (toolEntity.type === ToolType.MCP) {
       const mcp = this.mcpClients.find((x) => x.id === `${toolEntity.id}`);
       if (mcp) {
-        const tools = await mcp.mcp.listTools();
+        const tools = await loadMcpTools(mcp);
         const mcpToolKey = Object.keys(toolEntity.mcpConfig)[0];
         const tool = tools[`${mcpToolKey}_${toolName}`];
         if (tool) {
@@ -1742,6 +1762,45 @@ class ToolsManager extends BaseManager {
     return normalizedRepoUrl.split('/').filter(Boolean).pop() || 'skill';
   }
 
+  private getGlobalSkillSavePath(skillName: string, groupDir?: string) {
+    return path.join(
+      app.getPath('userData'),
+      'skills',
+      ...(groupDir ? [groupDir] : []),
+      skillName,
+    );
+  }
+
+  // Skill ids only use the last directory name, so moving a skill between
+  // groups must remove the copy left at its previous location.
+  private async removeMovedGlobalSkillDir(
+    toolId: string,
+    savePath: string,
+    sourcePath?: string,
+  ) {
+    const existingTool = await this.toolsRepository.findOne({
+      where: { id: toolId, type: ToolType.SKILL },
+    });
+    const oldPath = existingTool?.value?.path;
+    if (!oldPath) return;
+
+    const skillsRoot = path.resolve(app.getPath('userData'), 'skills');
+    const resolvedOldPath = path.resolve(oldPath);
+    const resolvedSavePath = path.resolve(savePath);
+    if (
+      resolvedOldPath === skillsRoot ||
+      !isSamePathOrInside(skillsRoot, resolvedOldPath) ||
+      isSamePathOrInside(resolvedOldPath, resolvedSavePath) ||
+      isSamePathOrInside(resolvedSavePath, resolvedOldPath) ||
+      (sourcePath &&
+        isSamePathOrInside(resolvedOldPath, path.resolve(sourcePath)))
+    ) {
+      return;
+    }
+
+    await fs.promises.rm(resolvedOldPath, { recursive: true, force: true });
+  }
+
   private getImportedSkillId(skillPath: string, tmpDir: string, repoUrl: string): string {
     const relativePath = path.relative(tmpDir, skillPath);
     if (!relativePath) {
@@ -1798,6 +1857,7 @@ class ToolsManager extends BaseManager {
     let repoUrl: string;
     let gitPath: string = '';
     const { repo_or_url, files, dirs, sourceSkillIds } = data;
+    const groupDir = data.path ? undefined : getSkillGroupDirName(data.group);
     const replacedSkillAutoLoadById = new Map<string, boolean>();
     const resolveAutoLoad = async (toolId: string) => {
       if (data.autoLoad !== undefined) {
@@ -1875,7 +1935,15 @@ class ToolsManager extends BaseManager {
         )
           .toLowerCase()
           .replaceAll(' ', '-');
-        const skillDir = path.join(skillsPath, skillName);
+        const skillDir = data.path
+          ? path.join(skillsPath, skillName)
+          : this.getGlobalSkillSavePath(skillName, groupDir);
+        if (!data.path) {
+          await this.removeMovedGlobalSkillDir(
+            `${ToolType.SKILL}:local:${skillName}`,
+            skillDir,
+          );
+        }
         await fs.promises.mkdir(skillDir, { recursive: true });
         await fs.promises.writeFile(
           path.join(skillDir, 'SKILL.md'),
@@ -2125,11 +2193,7 @@ class ToolsManager extends BaseManager {
             ToolType.SKILL,
           );
           // tool.description = skill.description;
-          const savePath = path.join(
-            app.getPath('userData'),
-            'skills',
-            skillName,
-          );
+          const savePath = this.getGlobalSkillSavePath(skillName, groupDir);
           tool.value = {
             path: savePath,
             repo: data.group || undefined,
@@ -2138,6 +2202,7 @@ class ToolsManager extends BaseManager {
           tool.autoLoad = await resolveAutoLoad(tool.id);
           // await this.toolsRepository.save(localSkill);
           skills.push({ tool, importPath: file, savePath });
+          await this.removeMovedGlobalSkillDir(tool.id, savePath, file);
           const skill = await skillManager.parseSkill(file, savePath);
 
 
@@ -2180,10 +2245,11 @@ class ToolsManager extends BaseManager {
             const skillMd = await fs.promises.readFile(skillMdPath, 'utf-8').catch(() => '');
             const skillMdData = matter(skillMd);
             const skillName = path.basename(skill);
-            const savePath = path.join(
-              app.getPath('userData'),
-              'skills',
-              skillName,
+            const savePath = this.getGlobalSkillSavePath(skillName, groupDir);
+            await this.removeMovedGlobalSkillDir(
+              `${ToolType.SKILL}:local:${skillName}`,
+              savePath,
+              skill,
             );
             await fs.promises.cp(skillDir, savePath, { recursive: true });
             const tool = new Tools(
@@ -2332,7 +2398,7 @@ class ToolsManager extends BaseManager {
       } else if (toolName.startsWith(`${ToolType.MCP}:`)) {
         const mcpClients = this.mcpClients.filter((x) => x.status == 'running');
         for (const mcpClient of mcpClients) {
-          const mcpTools = await mcpClient.mcp.listTools();
+          const mcpTools = await loadMcpTools(mcpClient);
           const keys = Object.keys(mcpTools).filter(
             (x) => `${ToolType.MCP}:${x}` == toolName,
           );

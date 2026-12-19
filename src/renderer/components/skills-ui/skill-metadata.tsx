@@ -1,7 +1,13 @@
+import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { SkillMetadata } from '@/types/skill-metadata';
 import { IconSparkles } from '@tabler/icons-react';
 import { Badge } from '../ui/badge';
 import { cn } from '@/renderer/lib/utils';
+import {
+  getSkillIconName,
+  useEntityIcon,
+} from '@/renderer/hooks/use-entity-icon';
 
 export type SkillDisplayData = SkillMetadata & {
   name: string;
@@ -9,12 +15,48 @@ export type SkillDisplayData = SkillMetadata & {
   path?: string;
 };
 
-export function getSkillDisplayName(skill: SkillDisplayData) {
+function getSkillDisplayName(skill: SkillDisplayData) {
   return skill.displayName || skill.title || skill.name;
 }
 
-export function getSkillSearchKeywords(skill: SkillDisplayData) {
+// Read the raw resource instead of t(): skill and repo names may contain "."
+// or ":", which t() treats as key/namespace separators even with returnObjects.
+function useNameTranslation(section: 'skill_name' | 'skill_group_name') {
+  const { i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  return useCallback(
+    (key: string, fallback: string) => {
+      const names: unknown = i18n.getResource(language, 'translation', section);
+      const value =
+        names && typeof names === 'object'
+          ? (names as Record<string, unknown>)[key]
+          : undefined;
+      return typeof value === 'string' && value ? value : fallback;
+    },
+    [i18n, language, section],
+  );
+}
+
+export function useSkillDisplayName() {
+  const translate = useNameTranslation('skill_name');
+  return useCallback(
+    (skill: SkillDisplayData) =>
+      translate(skill.name, getSkillDisplayName(skill)),
+    [translate],
+  );
+}
+
+export function useSkillGroupName() {
+  const translate = useNameTranslation('skill_group_name');
+  return useCallback((name: string) => translate(name, name), [translate]);
+}
+
+export function getSkillSearchKeywords(
+  skill: SkillDisplayData,
+  label?: string,
+) {
   return [
+    label,
     skill.name,
     skill.title,
     skill.displayName,
@@ -27,9 +69,11 @@ export function SkillIcon({
   skill,
   className,
 }: {
-  skill: SkillDisplayData;
+  skill: SkillDisplayData & { id?: string };
   className?: string;
 }) {
+  const localIcon = useEntityIcon('skills', getSkillIconName(skill.id));
+  const src = localIcon ?? skill.icon;
   return (
     <div
       className={cn(
@@ -39,9 +83,10 @@ export function SkillIcon({
       aria-hidden="true"
     >
       <IconSparkles className="size-4" />
-      {skill.icon ? (
+      {src ? (
         <img
-          src={skill.icon}
+          key={src}
+          src={src}
           alt=""
           className="absolute inset-0 size-full object-cover"
           onError={(event) => {
@@ -101,7 +146,8 @@ export function SkillSummary({
   maxTags?: number;
   className?: string;
 }) {
-  const displayName = getSkillDisplayName(skill);
+  const skillName = useSkillDisplayName();
+  const displayName = skillName(skill);
 
   return (
     <div className={cn('flex min-w-0 flex-1 items-start gap-3', className)}>
