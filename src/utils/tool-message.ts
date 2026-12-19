@@ -1,4 +1,7 @@
 export const getToolMessageDescription = (toolName: string, input: any) => {
+  if (typeof input === 'string') {
+    return input;
+  }
   switch (toolName) {
     case 'Skill':
       return input?.skill_id;

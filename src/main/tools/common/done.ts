@@ -10,6 +10,7 @@ import BaseTool, { BaseToolParams } from '../base-tool';
 export class Done extends BaseTool {
   static readonly toolName = 'Done';
   id: string = 'Done';
+  displayDescription = undefined;
   description = [
     'Signal that the entire task is fully completed and the conversation can end.',
     '',

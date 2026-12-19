@@ -3,7 +3,12 @@ import { Skeleton } from '@/renderer/components/ui/skeleton';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StorageThreadType } from '@mastra/core/memory';
 import { Button } from '@/renderer/components/ui/button';
-import { IconDots, IconShare, IconTrashX } from '@tabler/icons-react';
+import {
+  IconDots,
+  IconMessageCircle,
+  IconShare,
+  IconTrashX,
+} from '@tabler/icons-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,26 +18,20 @@ import {
 } from '@/renderer/components/ui/dropdown-menu';
 import { DeleteThreadDialog } from './delete-thread-dialog';
 import type { DeleteThreadOptions } from '@/types/chat';
+import { DEFAULT_RESOURCE_ID } from '@/types/chat';
 import { t } from 'i18next';
 
-import {
-  SidebarMenuButton,
-  useSidebar,
-} from '@/renderer/components/ui/sidebar';
+import { SidebarMenuButton } from '@/renderer/components/ui/sidebar';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/renderer/lib/utils';
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from './ui/item';
-import { ScrollArea } from './ui/scroll-area';
+import { Item, ItemActions, ItemContent, ItemTitle } from './ui/item';
 import { ChatChangedType, ChatEvent, ThreadEvent } from '@/types/chat';
-import ShinyText from './react-bits/ShinyText';
 import { Shimmer } from './ai-elements/shimmer';
-import { Label } from './ui/label';
+import {
+  SIDEBAR_PAGE_SIZE,
+  SidebarLoadMore,
+  SidebarSection,
+} from './sidebar-section';
 
 export type ThreadsListProps = {
   className?: string;
@@ -42,27 +41,15 @@ export default function ThreadsList({ className }: ThreadsListProps) {
   const [items, setItems] = useState<
     (StorageThreadType & { status?: 'idle' | 'streaming' })[]
   >([]);
-  const {
-    state,
-    open,
-    setOpen,
-    openMobile,
-    setOpenMobile,
-    isMobile,
-    toggleSidebar,
-  } = useSidebar();
-  const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(true);
+  const [visibleCount, setVisibleCount] = useState(SIDEBAR_PAGE_SIZE);
   const loadingRef = useRef(false);
   const hasMoreRef = useRef(false);
   const pageRef = useRef(0);
   const initialLoadRef = useRef(false);
-  // const [currentId, setCurrentId] = useState<string | null>(null);
 
-  // const [isPending, startTransition] = useTransition();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -90,7 +77,6 @@ export default function ThreadsList({ className }: ThreadsListProps) {
     if (refresh) {
       pageRef.current = 0;
       setItems([]);
-      setTotal(0);
       setHasMore(false);
     }
 
@@ -103,7 +89,6 @@ export default function ThreadsList({ className }: ThreadsListProps) {
         size: 20,
       });
       pageRef.current = currentPage + 1;
-      setTotal(data.total);
       setItems((prev) => (refresh ? data.items : [...prev, ...data.items]));
       setHasMore(data.hasMore);
     } finally {
@@ -120,7 +105,11 @@ export default function ThreadsList({ className }: ThreadsListProps) {
   };
 
   useEffect(() => {
-    const handleThreadCreated = (_data: StorageThreadType) => {
+    const handleThreadCreated = (data: StorageThreadType) => {
+      if (data?.resourceId && data.resourceId !== DEFAULT_RESOURCE_ID) {
+        return;
+      }
+      setVisibleCount(SIDEBAR_PAGE_SIZE);
       loadMore(true);
     };
     window.electron.ipcRenderer.on(
@@ -166,8 +155,6 @@ export default function ThreadsList({ className }: ThreadsListProps) {
 
     window.electron.ipcRenderer.on(ChatEvent.ChatChanged, handleChatChanged);
 
-    // window.electron.ipcRenderer.on(ChatEvent.ChatFinish, handleChatFinish);
-
     return () => {
       window.electron.ipcRenderer.removeListener(
         ThreadEvent.ThreadCreated,
@@ -180,45 +167,29 @@ export default function ThreadsList({ className }: ThreadsListProps) {
     };
   }, [loadMore]);
 
+  const activeId = location.pathname.startsWith('/chat/')
+    ? location.pathname.split('/')[2]
+    : undefined;
+
   useEffect(() => {
-    if (!hasMore) {
+    if (!activeId) {
       return;
     }
-    const container = containerRef.current;
-    const sentinel = sentinelRef.current;
-    if (!container || !sentinel) {
-      return;
+    const index = items.findIndex((item) => item.id === activeId);
+    if (index >= visibleCount) {
+      setVisibleCount(
+        Math.ceil((index + 1) / SIDEBAR_PAGE_SIZE) * SIDEBAR_PAGE_SIZE,
+      );
     }
-    const viewport = container.querySelector<HTMLDivElement>(
-      '[data-slot="scroll-area-viewport"]',
-    );
-    if (!viewport) {
-      return;
+  }, [activeId, items, visibleCount]);
+
+  const handleShowMore = async () => {
+    const nextCount = visibleCount + SIDEBAR_PAGE_SIZE;
+    setVisibleCount(nextCount);
+    if (items.length < nextCount && hasMoreRef.current) {
+      await loadMore();
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const [entry] = entries;
-        if (!entry?.isIntersecting) {
-          return;
-        }
-        if (!hasMoreRef.current) {
-          return;
-        }
-        if (loadingRef.current) {
-          return;
-        }
-        loadMore();
-      },
-      {
-        root: viewport,
-        rootMargin: '0px 0px 120px 0px',
-      },
-    );
-    observer.observe(sentinel);
-    return () => {
-      observer.disconnect();
-    };
-  }, [hasMore, loadMore]);
+  };
 
   const loader = () => {
     return (
@@ -304,30 +275,37 @@ export default function ThreadsList({ className }: ThreadsListProps) {
     );
   };
 
+  const visibleItems = items.slice(0, visibleCount);
+  const canShowMore = items.length > visibleCount || hasMore;
   const isEmpty = !loading && items.length === 0;
 
   return (
-    <div
-      ref={containerRef}
-      className={cn('flex flex-col min-h-0 h-full', className)}
-    >
-      <ScrollArea className="flex-1 h-full pr-1 min-h-0">
-        <div
-          className="flex flex-col gap-1 p-2"
-          style={{
-            width: `calc(var(--sidebar-width) - var(--spacing) * ${isMobile ? '3' : '6'})`,
-          }}
-        >
-          {items.map((item) => row(item))}
+    <div className={cn('flex flex-col', className)}>
+      <SidebarSection
+        title={t('sidebar.personal_chat')}
+        icon={IconMessageCircle}
+        open={open}
+        onOpenChange={setOpen}
+      >
+        <div className="flex flex-col gap-1 px-1 pb-2">
+          {visibleItems.map((item) => row(item))}
           {loading && loader()}
           {isEmpty && (
-            <div className="px-2 py-6 text-center text-xs text-muted-foreground">
-              {t('common.no_data')}
+            <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+              {t('sidebar.empty_personal_chats')}
             </div>
           )}
-          <div ref={sentinelRef} className="h-1 w-full" />
+          {canShowMore && (
+            <SidebarLoadMore
+              loading={loading}
+              label={t('sidebar.more_chats')}
+              onClick={() => {
+                void handleShowMore();
+              }}
+            />
+          )}
         </div>
-      </ScrollArea>
+      </SidebarSection>
       {threadPendingDeletion && (
         <DeleteThreadDialog
           key={threadPendingDeletion.id}

@@ -46,24 +46,17 @@ import {
 } from './ui/sidebar';
 import { Badge } from './ui/badge';
 import { useGlobal } from '../hooks/use-global';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { NavItems } from './nav-items';
 import { useTranslation } from 'react-i18next';
 import ThreadsList from './threads-list';
-import { Button } from './ui/button';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChatProjectDialog } from './chat-project/chat-project-dialog';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from './ui/accordion';
 import ProjectsList from './project-list';
-import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
 import { cn } from '../lib/utils';
 import { useUpdateState } from '../hooks/use-update-state';
 import { AppLogo } from './app-logo';
+import { ScrollArea } from './ui/scroll-area';
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { appInfo } = useGlobal();
@@ -74,30 +67,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const isCompactWindow = appInfo?.windowMode?.current === 'compact';
   const featureFlags = appInfo?.featureFlags;
   const projectsDisabled = featureFlags?.projectsDisabled ?? false;
-  const [activeTab, setActiveTab] = useState(
-    window.localStorage.getItem('activeTab') || 'chat',
-  );
-  useEffect(() => {
-    window.localStorage.setItem('activeTab', activeTab);
-  }, [activeTab]);
-
-  useEffect(() => {
-    if (projectsDisabled) {
-      if (activeTab !== 'chat') {
-        setActiveTab('chat');
-      }
-      return;
-    }
-    if (
-      location.pathname.startsWith('/projects/') &&
-      activeTab !== 'projects'
-    ) {
-      setActiveTab('projects');
-    } else if (location.pathname.startsWith('/chat/') && activeTab !== 'chat') {
-      setActiveTab('chat');
-    }
-  }, [location.pathname, projectsDisabled]);
-
   const [openProjectDialog, setOpenProjectDialog] = useState(false);
 
   const navItems: {
@@ -193,56 +162,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         onOpenChange={setOpenProjectDialog}
       ></ChatProjectDialog>
       {!isCompactWindow ? (
-        <>
-          <div className="flex flex-row">
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => setActiveTab('chat')}
-              className={cn(
-                'text-xs ',
-                activeTab === 'chat'
-                  ? 'text-foreground underline'
-                  : 'text-muted-foreground',
-                'transition-all duration-300 ease-in-out',
-              )}
-            >
-              {t('common.chat')}
-            </Button>
-            {!projectsDisabled && (
-              <Button
-                variant="link"
-                size="sm"
-                onClick={() => setActiveTab('projects')}
-                className={cn(
-                  'text-xs ',
-                  activeTab === 'projects'
-                    ? 'text-foreground underline'
-                    : 'text-muted-foreground',
-                  'transition-all duration-300 ease-in-out',
-                )}
-              >
-                {t('common.project')}
-              </Button>
-            )}
-          </div>
-
-          <ThreadsList
-            className={activeTab === 'chat' ? 'block' : 'hidden'}
-          />
-          {!projectsDisabled && (
-            <ProjectsList
-              className={activeTab === 'projects' ? 'block' : 'hidden'}
-            />
-          )}
-        </>
+        <SidebarContent className="gap-1 overflow-hidden">
+          <ScrollArea className="min-h-0 flex-1">
+            <ThreadsList />
+            {!projectsDisabled && <ProjectsList />}
+          </ScrollArea>
+        </SidebarContent>
       ) : null}
-      {/* <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent className="flex flex-col gap-2"></SidebarGroupContent>
-        </SidebarGroup>
-
-      </SidebarContent> */}
       <SidebarFooter className={cn(isCompactWindow && 'mt-auto')}>
         <SidebarSeparator className="ml-0"></SidebarSeparator>
         <SidebarMenu>

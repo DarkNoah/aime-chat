@@ -196,6 +196,7 @@ export interface CodeExecutionParams extends BaseToolParams {
 export class CodeExecution extends BaseTool {
   static readonly toolName = 'CodeExecution';
   id: string = 'CodeExecution';
+  displayDescription = undefined;
   description = `Execute Python code. using uv runtime.
 The code will be executed with Python ${PYTHON_RUNTIME_VERSION}.
 

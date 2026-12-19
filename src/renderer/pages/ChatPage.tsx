@@ -51,12 +51,6 @@ import {
   MessageContent,
   MessageResponse,
 } from '../components/ai-elements/message';
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '../components/ai-elements/reasoning';
-
 import { Response } from '../components/ai-elements/response';
 // import { useChat } from '@ai-sdk/react';
 import {

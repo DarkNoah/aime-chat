@@ -13,6 +13,7 @@ import { isString } from '@/utils/is';
 export class MCPInstall extends BaseTool {
   static readonly toolName = 'MCPInstall';
   id: string = 'MCPInstall';
+  displayDescription = 'name';
   description = `
   `;
   inputSchema = z.object({

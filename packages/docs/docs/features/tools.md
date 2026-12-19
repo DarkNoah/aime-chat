@@ -21,7 +21,8 @@ AIME Chat 通过工具让 Agent 读取文件、运行命令、查询知识库或
 | 文件系统 | Glob、Grep、Read、Write、Edit |
 | Shell | Bash、BashOutput、ListBash、KillBash |
 | 代码执行 | CodeExecution（Python，支持 PTC 模式） |
-| Web 与浏览器 | WebSearch、WebFetch、AgentBrowser |
+| Web 与浏览器 | WebSearch、WebFetch、Exec（`browser` 模块） |
+| 脚本编排 | Exec（JavaScript 沙箱，调用 MCP 工具与浏览器） |
 | 图像 | GenerateImage、EditImage、RemoveBackground |
 | 视频 | GenerateVideo |
 | 3D | Generate3D |
@@ -30,7 +31,7 @@ AIME Chat 通过工具让 Agent 读取文件、运行命令、查询知识库或
 | 任务与目标 | TaskCreate/Get/List/Update、Create/Update/GetGoal、CreatePlan |
 | 知识与历史 | KnowledgeBase、Memory、ChatHistory Toolkit |
 | 自动化 | Crons List/Create/Update/Delete |
-| 协作与交互 | Agent、AskUserQuestion、Message、InteractiveHtml |
+| 协作与交互 | Agent、AskUserQuestion、Message、IntelligentUI |
 | 其他 | Extract、Translation、Tool 管理与 Skill |
 
 具体列表可能随版本、开发模式和启用状态变化，以应用中的 **工具** 页面和 Agent 配置界面为准。
@@ -178,7 +179,7 @@ CodeExecution 用于结构化的 Python 执行、数据处理和文件生成。P
 
 - **WebSearch** 搜索网络；具体可用性取决于 Provider/搜索配置
 - **WebFetch** 获取网页或 API 内容
-- **AgentBrowser** 在聊天内置浏览器中执行页面任务，支持线程内多 Tab、线程间并发操作和共享登录状态，详见 [浏览器实例](./browser-instances)
+- **Exec** 在隔离的 QuickJS 沙箱中运行 JavaScript：通过 `browser` 模块操作聊天内置浏览器并捕获网络请求与响应，通过 `ALL_TOOLS` / `tools.<名称>` 调用 Agent 的内置工具和 MCP 工具（`tools.mcp__*`），详见 [浏览器实例](./browser-instances) 与 [MCP 服务器](./mcp)
 - **GenerateImage / EditImage** 调用已配置的图像模型
 - **RemoveBackground** 使用本地背景移除模型，详见 [背景移除](./tools/rmbg)
 

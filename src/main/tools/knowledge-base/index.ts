@@ -30,6 +30,7 @@ import {
 export class KnowledgeBaseList extends BaseTool {
   static readonly toolName = 'KnowledgeBaseList';
   id: string = 'KnowledgeBaseList';
+  displayDescription = undefined;
   description = `List all knowledge bases with their item counts.`;
 
   inputSchema = z.object({
@@ -60,6 +61,7 @@ export class KnowledgeBaseList extends BaseTool {
 export class KnowledgeBaseSearch extends BaseTool {
   static readonly toolName = 'KnowledgeBaseSearch';
   id: string = 'KnowledgeBaseSearch';
+  displayDescription = 'query';
   description = `Search for knowledge bases.
 
 The query can be text or a local image file path (.png/.jpg/.jpeg/.webp/.gif/.bmp).
@@ -181,6 +183,7 @@ Return json format:
 export class KnowledgeBaseGraphSearch extends BaseTool {
   static readonly toolName = 'KnowledgeBaseGraphSearch';
   id: string = 'KnowledgeBaseGraphSearch';
+  displayDescription = 'query';
   description = `Search one knowledge base with GraphRAG.
 
 Use this tool when an answer depends on relationships between chunks, concepts, or documents. It first finds semantically relevant chunks, builds a graph from their embedding similarity, and traverses that graph to surface connected context.
@@ -313,6 +316,7 @@ For direct fact lookup without relationship traversal, use KnowledgeBaseSearch i
 export class KnowledgeBaseGetItem extends BaseTool {
   static readonly toolName = 'KnowledgeBaseGetItem';
   id: string = 'KnowledgeBaseGetItem';
+  displayDescription = 'item_id';
   description = `Get the Item of a knowledge base.
 
 By default, content is returned with 1-based line numbers, up to ${DEFAULT_MAX_KNOWLEDGE_BASE_LINES} lines, and lines longer than ${MAX_KNOWLEDGE_BASE_LINE_LENGTH} characters are truncated. Use offset and limit to continue reading, or pattern to search the complete source text before pagination. pattern accepts a ripgrep-compatible regular expression or a safe grep/rg command such as grep -in "keyword".
@@ -418,6 +422,7 @@ ${content}
 export class KnowledgeBaseSaveItem extends BaseTool {
   static readonly toolName = 'KnowledgeBaseSaveItem';
   id: string = 'KnowledgeBaseSaveItem';
+  displayDescription = 'name';
   description = `Create or update a knowledge base item.
 Make sure the extended columns exist in the knowledge base in use. Use KnowledgeBaseList to retrieve the available extended columns.
 
@@ -534,6 +539,7 @@ ${JSON.stringify(kbExtendColumns, null, 2)}`);
 export class KnowledgeBaseCreate extends BaseTool {
   static readonly toolName = 'KnowledgeBaseCreate';
   id: string = 'KnowledgeBaseCreate';
+  displayDescription = 'name';
   description = `Create a knowledge base.
 When embeddingModel or rerankerModel is omitted, its globally configured default is used.
 Before creating a knowledge base with local models, read skill:local:aime-chat-docs (references/local-models.md). Check local embedding and reranker availability. If either is missing, guide the user to download the missing model, wait for completion, then create the knowledge base with the provider model IDs returned by the API.

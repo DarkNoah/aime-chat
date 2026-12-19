@@ -23,6 +23,7 @@ import { In, IsNull, Not, Repository } from 'typeorm';
 import { AvailableTool, Tool, ToolEvent, ToolType } from '@/types/tool';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import BaseTool from './base-tool';
+import { registerToolDisplayDescription } from './display-description-registry';
 import { StreamTest } from './test/stream-test';
 import { FileSystem } from './file-system';
 import BaseToolkit from './base-toolkit';
@@ -41,7 +42,6 @@ import { z, ZodSchema } from 'zod';
 import { isArray, isObject, isString, isUrl } from '@/utils/is';
 import { CodeExecution } from './code/code-execution';
 import ExpenseManagementToolkit from './test/expense_management';
-import ToolToolkit from './common/tool';
 import { Vision } from './vision/vision';
 import MemoryToolkit from './memory/memory';
 import { mcpBundleManager } from './mcp-bundle';
@@ -61,7 +61,7 @@ import matter from 'gray-matter';
 import { LibSQLToolkit } from './database/libsql';
 import { Message } from './common/message';
 import { ImageToolkit } from './image';
-import { AgentBrowser } from './browser';
+import { Exec } from './exec';
 import { PlaywrightTest } from './test/playwright-test';
 import { KnowledgeBaseToolkit } from './knowledge-base';
 import { CronsToolkit } from './crons';
@@ -77,13 +77,13 @@ import { GoalToolkit } from './common/goal';
 import { providersManager } from '../providers';
 import { CreatePlan } from './common/create-plan';
 import { readSkillPackageMetadata } from '../utils/skill-metadata';
-import { InteractiveHtml } from './common/interactive-html';
+import { IntelligentUI } from './common/intelligent-ui';
 import {
   getSkillGroupDirName,
   hasHiddenPathSegment,
   isSamePathOrInside,
 } from './skill-path';
-import { getSkills } from '../utils/skills';
+import { getWorkspaceSkills } from '../utils/skills';
 import { projectManager } from '../project';
 import {
   combineAbortSignals,
@@ -91,6 +91,8 @@ import {
 } from './code/ptc-execution-abort';
 import { loadMcpTools, type McpClientState } from './mcp/client-tools';
 import { appLog } from '../app/logger';
+import type { EnabledToolCatalog } from '../mastra/agents/agent-tools';
+
 interface BuiltInToolContext {
   tool: BaseTool;
   abortController: AbortController;
@@ -105,6 +107,9 @@ class ToolsManager extends BaseManager {
   mcpClients: McpClientState[];
 
   builtInTools: BuiltInTool[] = [];
+
+  /** Hidden toolkit members; `createTool` does not keep the flag. */
+  hiddenToolIds = new Set<string>();
 
   builtInToolContexts: BuiltInToolContext[] = [];
 
@@ -163,6 +168,10 @@ class ToolsManager extends BaseManager {
 
     if (!isToolkit) {
       const t = createTool(tool);
+      registerToolDisplayDescription(
+        (tool as BaseTool).id,
+        (tool as BaseTool).displayDescription,
+      );
       this.builtInTools.push({
         ...t,
         isHidden: tool.isHidden,
@@ -175,6 +184,7 @@ class ToolsManager extends BaseManager {
       const tools = [];
       for (const tool of toolkit?.tools) {
         const t = createTool(tool);
+        registerToolDisplayDescription(tool.id, tool.displayDescription);
         tools.push(t);
 
         let childToolEntity = await this.toolsRepository.findOne({
@@ -191,6 +201,7 @@ class ToolsManager extends BaseManager {
         }
         childToolEntity.toolkitId = toolEntity.id;
         await this.toolsRepository.save(childToolEntity);
+        if (tool.isHidden) this.hiddenToolIds.add(childToolEntity.id);
       }
       this.builtInTools.push({
         ...tool,
@@ -217,12 +228,11 @@ class ToolsManager extends BaseManager {
     await this.registerBuiltInTool(WebFetch);
 
     // await this.registerBuiltInTool(Vision);
-    await this.registerBuiltInTool(ToolToolkit);
     await this.registerBuiltInTool(ImageToolkit);
     await this.registerBuiltInTool(GenerateVideo);
     await this.registerBuiltInTool(Generate3D);
 
-    await this.registerBuiltInTool(AgentBrowser);
+    await this.registerBuiltInTool(Exec);
     // await this.registerBuiltInTool(GenerateImage);
     // await this.registerBuiltInTool(EditImage);
     // await this.registerBuiltInTool(RemoveBackground);
@@ -237,7 +247,7 @@ class ToolsManager extends BaseManager {
     await this.registerBuiltInTool(CronsToolkit);
     await this.registerBuiltInTool(GoalToolkit);
     await this.registerBuiltInTool(CreatePlan);
-    await this.registerBuiltInTool(InteractiveHtml);
+    await this.registerBuiltInTool(IntelligentUI);
 
 
 
@@ -249,15 +259,7 @@ class ToolsManager extends BaseManager {
       await this.registerBuiltInTool(PlaywrightTest);
     }
 
-    const skills = await skillManager.getSkills();
-    await this.registerBuiltInTool(Skill, {
-      skills: skills.map((skill) => ({
-        id: skill.id,
-        name: skill.name,
-        description: skill.description,
-        path: skill.path,
-      })),
-    });
+    await this.registerBuiltInTool(Skill);
     await this.refreshMcpServer();
 
     // cleanup old tools
@@ -1054,7 +1056,6 @@ class ToolsManager extends BaseManager {
               name: skill?.name || tool.name,
               description: skill?.description || tool.description,
               isActive: true,
-              autoLoad: tool.autoLoad ?? false,
               isToolkit: false,
               type: ToolType.SKILL,
             },
@@ -1078,26 +1079,13 @@ class ToolsManager extends BaseManager {
           const appInfo = await appManager.getInfo();
           workspace = path.join(appInfo.userData, 'threads', threadId);
         }
-        if (workspace) {
-          for (const skillsPath of [
-            path.join(workspace, '.aime-chat', 'skills'),
-            path.join(workspace, 'skills'),
-            path.join(workspace, '.agents', 'skills'),
-          ]) {
-            if (
-              !fs.existsSync(skillsPath) ||
-              !fs.statSync(skillsPath).isDirectory()
-            ) continue;
-            for (const skill of await getSkills(skillsPath)) {
-              availableSkills.set(skill.id, {
-                ...skill,
-                isActive: true,
-                autoLoad: skill.autoLoad ?? false,
-                isToolkit: false,
-                type: ToolType.SKILL,
-              });
-            }
-          }
+        for (const skill of await getWorkspaceSkills(workspace)) {
+          availableSkills.set(skill.id, {
+            ...skill,
+            isActive: true,
+            isToolkit: false,
+            type: ToolType.SKILL,
+          });
         }
       }
     }
@@ -1130,7 +1118,11 @@ class ToolsManager extends BaseManager {
           };
         }),
       [ToolType.BUILD_IN]: tools
-        .filter((tool) => tool.type === ToolType.BUILD_IN)
+        .filter(
+          (tool) =>
+            tool.type === ToolType.BUILD_IN &&
+            builtInTools.some((x) => x.id === tool.id),
+        )
         .map((tool) => ({
           id: tool.id,
           name: tool.name,
@@ -1141,7 +1133,11 @@ class ToolsManager extends BaseManager {
             0,
           type: ToolType.BUILD_IN,
           tools: subtools
-            .filter((subtool) => subtool.toolkitId === tool.id)
+            .filter(
+              (subtool) =>
+                subtool.toolkitId === tool.id &&
+                !this.hiddenToolIds.has(subtool.id),
+            )
             .map((subtool) => ({
               id: subtool.id,
               name: subtool.name,
@@ -1186,13 +1182,83 @@ class ToolsManager extends BaseManager {
           isToolkit: Boolean(tool.isToolkit),
           fakeMcp: Boolean(tool.fakeMcp),
           tools: tool.isToolkit
-            ? tool.tools.map((subTool) => ({
-                id: subTool.id,
-                name: subTool.id,
-                description: subTool.description,
-              }))
+            ? tool.tools
+                .filter(
+                  (subTool) =>
+                    !this.hiddenToolIds.has(
+                      `${ToolType.BUILD_IN}:${subTool.id}`,
+                    ),
+                )
+                .map((subTool) => ({
+                  id: subTool.id,
+                  name: subTool.id,
+                  description: subTool.description,
+                }))
             : undefined,
         })),
+    };
+  }
+
+  /** Whether `id` names a registered built-in tool, toolkit or toolkit member. */
+  isBuiltInTool(id: string) {
+    return this.builtInTools.some(
+      (tool) =>
+        tool.id === id ||
+        tool.tools?.some(
+          (member) => `${ToolType.BUILD_IN}:${member.id}` === id,
+        ),
+    );
+  }
+
+  /** Built-in tools, MCP tools of running servers and skills that are switched on globally. */
+  async getEnabledToolCatalog(): Promise<EnabledToolCatalog> {
+    const entities = await this.toolsRepository.find({
+      where: { isActive: true },
+    });
+    const activeIds = new Set(entities.map((tool) => tool.id));
+
+    const builtIn = this.builtInTools
+      .filter((tool) => activeIds.has(tool.id))
+      .flatMap<EnabledToolCatalog['builtIn'][number]>((tool) =>
+        tool.isToolkit
+          ? tool.tools
+              .map((member) => `${ToolType.BUILD_IN}:${member.id}`)
+              .filter((id) => activeIds.has(id))
+              .map((id) => ({
+                id,
+                toolkitId: tool.id,
+                isHidden: tool.isHidden || this.hiddenToolIds.has(id),
+              }))
+          : [{ id: tool.id, isHidden: tool.isHidden }],
+      );
+
+    const runningClients = this.mcpClients.filter(
+      (client) => activeIds.has(client.id) && client.status === 'running',
+    );
+    const mcp: EnabledToolCatalog['mcp'] = (
+      await Promise.all(
+        runningClients.map(async (client) => {
+          try {
+            const mcpTools = client.tools ?? (await loadMcpTools(client));
+            return {
+              id: client.id,
+              toolIds: Object.values(mcpTools).map(
+                (x) => `${ToolType.MCP}:${x.id}`,
+              ),
+            };
+          } catch {
+            return undefined;
+          }
+        }),
+      )
+    ).filter((server) => server !== undefined);
+
+    return {
+      builtIn,
+      mcp,
+      skills: entities
+        .filter((x) => x.type === ToolType.SKILL)
+        .map((x) => x.id),
     };
   }
 
@@ -1324,9 +1390,6 @@ class ToolsManager extends BaseManager {
         tool.isActive = true;
       } else {
         tool.isActive = !tool.isActive;
-        if (!tool.isActive) {
-          tool.autoLoad = false;
-        }
       }
       // tool.name = skillInfo.name;
       await this.toolsRepository.save(tool);
@@ -1376,44 +1439,6 @@ class ToolsManager extends BaseManager {
 
       return tool;
     }
-  }
-
-  @channel(ToolChannel.SetSkillAutoLoad)
-  public async setSkillAutoLoad(data: { ids: string[]; autoLoad: boolean }) {
-    const ids = [...new Set(data.ids)].filter((id) =>
-      id.startsWith(`${ToolType.SKILL}:`),
-    );
-    if (ids.length === 0) {
-      return { updated: 0 };
-    }
-
-    const skills = await this.toolsRepository.findBy({
-      id: In(ids),
-      type: ToolType.SKILL,
-    });
-    for (const skill of skills) {
-      skill.autoLoad = data.autoLoad;
-      if (data.autoLoad) {
-        skill.isActive = true;
-      }
-    }
-    await this.toolsRepository.save(skills);
-    await appManager.sendEvent(ToolEvent.ToolListUpdated, {
-      ids: skills.map((skill) => skill.id),
-      status: 'updated',
-    });
-    return { updated: skills.length };
-  }
-
-  public async getAutoLoadSkillIds(): Promise<string[]> {
-    const skills = await this.toolsRepository.find({
-      where: {
-        type: ToolType.SKILL,
-        isActive: true,
-        autoLoad: true,
-      },
-    });
-    return skills.map((skill) => skill.id);
   }
 
   @channel(ToolChannel.ReconnectMCP)
@@ -1824,7 +1849,6 @@ class ToolsManager extends BaseManager {
         installAllSkills: req.body.installAllSkills as boolean,
         replaceSkillIds: req.body.replaceSkillIds as string[],
         isActive: req.body.isActive as boolean,
-        autoLoad: req.body.autoLoad as boolean,
         group: req.body.group as string | null | undefined,
       }];
     },
@@ -1840,7 +1864,6 @@ class ToolsManager extends BaseManager {
     installAllSkills?: boolean;
     replaceSkillIds?: string[];
     isActive?: boolean;
-    autoLoad?: boolean;
     group?: string | null;
 
   }) {
@@ -1858,19 +1881,6 @@ class ToolsManager extends BaseManager {
     let gitPath: string = '';
     const { repo_or_url, files, dirs, sourceSkillIds } = data;
     const groupDir = data.path ? undefined : getSkillGroupDirName(data.group);
-    const replacedSkillAutoLoadById = new Map<string, boolean>();
-    const resolveAutoLoad = async (toolId: string) => {
-      if (data.autoLoad !== undefined) {
-        return data.autoLoad;
-      }
-      if (replacedSkillAutoLoadById.has(toolId)) {
-        return replacedSkillAutoLoadById.get(toolId) ?? false;
-      }
-      const existingTool = await this.toolsRepository.findOne({
-        where: { id: toolId, type: ToolType.SKILL },
-      });
-      return existingTool?.autoLoad ?? true;
-    };
     if (sourceSkillIds && sourceSkillIds.length > 0) {
       const skilljson = await fs.promises
         .readFile(path.join(skillsPath, 'skills.json'), 'utf-8')
@@ -1954,7 +1964,6 @@ class ToolsManager extends BaseManager {
           const toolId = `${ToolType.SKILL}:local:${skillName}`;
           const tool = new Tools(toolId, skillName, ToolType.SKILL);
           tool.isActive = true;
-          tool.autoLoad = await resolveAutoLoad(toolId);
           tool.value = {
             path: skillDir,
             source: repo_or_url,
@@ -2105,12 +2114,6 @@ class ToolsManager extends BaseManager {
           };
         }
 
-        for (const existingSkill of existingSkills) {
-          replacedSkillAutoLoadById.set(
-            existingSkill.id,
-            existingSkill.autoLoad ?? false,
-          );
-        }
         for (const skillId of replaceSkillIds) {
           await this.deleteToolInternal(skillId, false);
         }
@@ -2133,7 +2136,6 @@ class ToolsManager extends BaseManager {
             ToolType.SKILL,
           );
           tool.isActive = true;
-          tool.autoLoad = await resolveAutoLoad(toolId);
           tool.value = {
             path: path.join(skillsPath, selectedSkill.id),
             source: source,
@@ -2199,7 +2201,6 @@ class ToolsManager extends BaseManager {
             repo: data.group || undefined,
           };
           tool.isActive = true;
-          tool.autoLoad = await resolveAutoLoad(tool.id);
           // await this.toolsRepository.save(localSkill);
           skills.push({ tool, importPath: file, savePath });
           await this.removeMovedGlobalSkillDir(tool.id, savePath, file);
@@ -2263,7 +2264,6 @@ class ToolsManager extends BaseManager {
             };
             tool.description = skillMdData.data.description;
             tool.isActive = true;
-            tool.autoLoad = await resolveAutoLoad(tool.id);
             await this.toolsRepository.save(tool);
             await appManager.sendEvent(ToolEvent.ToolListUpdated, {
               id: tool.id,

@@ -48,6 +48,12 @@ import {
   isSystemOcrSupported,
   recognizeWithSystemOcr,
 } from '../utils/system-ocr';
+import {
+  DEFAULT_PADDLEOCR_JS_MODEL,
+  PADDLEOCR_JS_MODELS,
+  isPaddleOcrJsModel,
+} from '../ocr/paddleocr-js-models';
+import { recognizeWithPaddleOcrJs } from '../ocr/paddleocr-js';
 
 export type LocalEmbeddingModelId = 'Qwen/Qwen3-Embedding-0.6B' | (string & {});
 
@@ -492,14 +498,22 @@ export class LocalOcrModel implements OCRModel {
   constructor(modelId: string) {
     this.modelId = modelId;
   }
-  async doOCR(options: { image: string, excludeInsideImage?: boolean }): Promise<string> {
+  async doOCR(options: { image: string, excludeInsideImage?: boolean, abortSignal?: AbortSignal }): Promise<string> {
     const image = fs.readFileSync(options.image);
     const excludeInsideImage = options.excludeInsideImage ?? false;
     const modelId =
       this.modelId === 'system' && !isSystemOcrSupported()
-        ? 'rapidocr'
+        ? DEFAULT_PADDLEOCR_JS_MODEL
         : this.modelId;
     let result;
+    if (isPaddleOcrJsModel(modelId)) {
+      return recognizeWithPaddleOcrJs({
+        filePath: options.image,
+        bytes: image,
+        modelId,
+        abortSignal: options.abortSignal,
+      });
+    }
     if (modelId === 'system') {
       if (path.extname(options.image).toLowerCase() === '.pdf') {
         return await this.ocrPdf(image);
@@ -629,8 +643,9 @@ export class LocalProvider extends BaseProvider {
   }
 
   async getOCRModelList(): Promise<{ name: string; id: string }[]> {
-    const models =
-      process.platform === 'darwin'
+    const models = [
+      ...PADDLEOCR_JS_MODELS.map(({ id, name }) => ({ id, name })),
+      ...(process.platform === 'darwin'
         ? [
             { id: 'paddleocr-vl', name: 'PaddleOCR-V1.5' },
             { id: 'pp-structurev3', name: 'PP-StructureV3' },
@@ -641,10 +656,11 @@ export class LocalProvider extends BaseProvider {
             { id: 'paddleocr-vl', name: 'PaddleOCR-V1.6' },
             { id: 'pp-structurev3', name: 'PP-StructureV3' },
             { id: 'rapidocr', name: 'RapidOCR' },
-          ];
+          ]),
+    ];
 
     if (isSystemOcrSupported()) {
-      models.unshift({ id: 'system', name: 'System OCR' });
+      models.push({ id: 'system', name: 'System OCR' });
     }
 
     return models;

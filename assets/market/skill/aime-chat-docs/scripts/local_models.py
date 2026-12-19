@@ -35,8 +35,8 @@ def main(argv=None):
         command.add_argument("--timeout", type=positive_number, default=None,
                              help="Request timeout in seconds (default: no timeout)")
         if action == "download":
-            command.add_argument("--source", default="modelscope", choices=("modelscope", "huggingface"),
-                                 help="Download source (default: modelscope)")
+            command.add_argument("--source", default="modelscope", choices=("modelscope", "huggingface", "official"),
+                                 help="Download source (default: modelscope; PP-OCRv6 uses official)")
             command.add_argument("--set-as-default", action="store_true",
                                  help="Set the matching model default after a successful download")
     args = parser.parse_args(argv)

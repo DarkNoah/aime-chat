@@ -120,6 +120,7 @@ export interface VisionParams extends BaseToolParams {
 export class Vision extends BaseTool<VisionParams> {
   static readonly toolName = 'Vision';
   id: string = 'Vision';
+  displayDescription = 'source';
   description = `You MUST use this tool whenever you need to analyze, describe, or extract information from an image,
 including when you get an image from user input or any task-related image.
 

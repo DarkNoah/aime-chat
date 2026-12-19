@@ -43,6 +43,7 @@ export interface AgentToolParams extends BaseToolParams {
 export class Agent extends BaseTool {
   static readonly toolName = 'Agent';
   id: string = 'Agent';
+  displayDescription = 'description';
   description = `Launch a new agent to handle complex, multi-step tasks autonomously.
 
 The Task tool launches specialized agents (subprocesses) that autonomously handle complex tasks. Each agent type has specific capabilities and tools available to it.
@@ -225,14 +226,6 @@ assistant: "I'm going to use the Task tool to launch the greeting-responder agen
     const rootAgentId = requestContext.get('agentId' as never) as string;
     const rootThreadId = requestContext.get('threadId' as never) as string;
     const rootResourceId = requestContext.get('resourceId' as never) as string;
-    let rootAgentTools = requestContext.get('tools' as never) as string[] ?? [];
-
-    rootAgentTools = [...new Set([...rootAgentTools])];
-
-    // rootAgentTools = rootAgentTools.filter(x => x !== `${ToolType.BUILD_IN}:${this.id}`);
-    // rootAgentTools = rootAgentTools.filter(x => x !== `${ToolType.BUILD_IN}:${AskUserQuestion.toolName}`);
-
-
 
     const appInfo = await appManager.getInfo();
     const observationalMemoryModel = await providersManager.getLanguageModel(
@@ -242,9 +235,19 @@ assistant: "I'm going to use the Task tool to launch the greeting-responder agen
 
       subagent_type = rootAgentId ?? appInfo.defaultAgent;
     }
+
+    const _requestContext = new RequestContext<any>();
+    const all = requestContext.all as Record<string, any>;
+
+    Object.keys(all).forEach((key: string) => {
+      _requestContext.set(key, all[key]);
+    });
+
+    _requestContext.set('isSubAgent', true);
+
     const agent = await agentManager.buildAgent(subagent_type, {
       modelId: rootAgentModel,
-      tools: rootAgentTools,
+      requestContext: _requestContext,
       disableTools: [`${ToolType.BUILD_IN}:${this.id}`, `${ToolType.BUILD_IN}:${AskUserQuestion.toolName}`],
       maxRetries: 3,
       observationalMemory: {
@@ -271,16 +274,6 @@ assistant: "I'm going to use the Task tool to launch the greeting-responder agen
         },
       },
     });
-
-    const _requestContext = new RequestContext<any>();
-    const all = requestContext.all as Record<string, any>
-
-    Object.keys(all).forEach((key: string) => {
-      _requestContext.set(key, all[key]);
-    });
-
-    _requestContext.set('isSubAgent', true);
-
 
     const runAgent = async (
       runAbortSignal: AbortSignal | undefined,

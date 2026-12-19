@@ -9,6 +9,7 @@ import { appManager } from '@/main/app';
 export class CronsList extends BaseTool {
   static readonly toolName = 'CronsList';
   id: string = 'CronsList';
+  displayDescription = undefined;
   description = 'List all scheduled cron jobs.';
 
   inputSchema = z.object({});
@@ -39,6 +40,7 @@ export class CronsList extends BaseTool {
 export class CronsCreate extends BaseTool {
   static readonly toolName = 'CronsCreate';
   id: string = 'CronsCreate';
+  displayDescription = 'name';
   description = 'Create a new scheduled cron job.';
 
   inputSchema = z.object({
@@ -78,7 +80,8 @@ export class CronsCreate extends BaseTool {
     const appInfo = await appManager.getInfo();
 
     const agent = await agentManager.getAgent(inputData.agentId ?? appInfo.defaultAgent);
-    const { defaultModelId = appInfo.defaultModel?.model, tools = [], subAgents = [] } = agent;
+    const { defaultModelId = appInfo.defaultModel?.model, subAgents = [] } =
+      agent;
     const result = await cronsManager.create({
       name: inputData.name,
       prompt: inputData.prompt,
@@ -87,7 +90,6 @@ export class CronsCreate extends BaseTool {
       submitOptions: {
         agentId: agent.id,
         model: defaultModelId,
-        tools: tools,
         subAgents: subAgents,
       },
       isActive: inputData.isActive ?? true,
@@ -106,6 +108,7 @@ export class CronsCreate extends BaseTool {
 export class CronsUpdate extends BaseTool {
   static readonly toolName = 'CronsUpdate';
   id: string = 'CronsUpdate';
+  displayDescription = 'id';
   description = 'Update an existing scheduled cron job.';
 
   inputSchema = z.object({
@@ -157,6 +160,7 @@ export class CronsUpdate extends BaseTool {
 export class CronsDelete extends BaseTool {
   static readonly toolName = 'CronsDelete';
   id: string = 'CronsDelete';
+  displayDescription = 'id';
   description = 'Delete a scheduled cron job.';
 
   inputSchema = z.object({

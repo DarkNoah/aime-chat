@@ -645,7 +645,7 @@ it.each([
 
 it.each([
   ['other', 'rmbg-1.4'],
-  ['ocr', 'ppocrv5-onnx'],
+  ['ocr', 'PP-OCRv6_small'],
   [
     'stt',
     getAudioModelCatalog('stt').find((model) => model.selectable === false).id,

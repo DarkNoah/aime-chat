@@ -33,7 +33,8 @@ export type LocalModelLibrary =
   | 'openvino'
   | 'mlx'
   | 'pytorch'
-  | 'pyannote';
+  | 'pyannote'
+  | 'paddleocr';
 export type LocalModelItem = {
   id: string;
   name?: string;

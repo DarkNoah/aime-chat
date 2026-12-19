@@ -23,18 +23,27 @@ export interface WebSearchParams extends BaseToolParams {
 }
 
 export const webSearchResultSchema = z.object({
-  results: z.array(
-    z.object({
-      href: z.string().optional(),
-      title: z.string().optional(),
-      snippet: z.string().optional(),
-    }),
-  ),
-  message: z.string().optional()
+  results: z
+    .array(
+      z.object({
+        href: z.string().optional().describe('The URL of the search result'),
+        title: z.string().optional().describe('The title of the page'),
+        snippet: z
+          .string()
+          .optional()
+          .describe('A short excerpt of the page relevant to the query'),
+      }),
+    )
+    .describe('Search results in ranking order'),
+  message: z
+    .string()
+    .optional()
+    .describe('A notice from the search provider, if any'),
 });
 export class WebSearch extends BaseTool<WebSearchParams> {
   static readonly toolName = 'WebSearch';
   id: string = 'WebSearch';
+  displayDescription = 'query';
   description = `Search the web. Returns result blocks with titles and URLs.
 
 - The current month is ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long' })} — use this when searching for recent information.

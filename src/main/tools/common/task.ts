@@ -23,6 +23,7 @@ import bashManager from '../file-system/bash';
 export class TaskCreate extends BaseTool {
   static readonly toolName = 'TaskCreate';
   id: string = 'TaskCreate';
+  displayDescription = 'subject';
   description = `Use this tool to create a structured task list for your current coding session. This helps you track progress, organize complex tasks, and demonstrate thoroughness to the user.
 It also helps the user understand the progress of the task and overall progress of their requests.
 
@@ -142,6 +143,7 @@ NOTE that you should not use this tool if there is only one trivial task to do. 
 export class TaskGet extends BaseTool {
   static readonly toolName = 'TaskGet';
   id: string = 'TaskGet';
+  displayDescription = 'taskId';
   description = `Use this tool to retrieve a task by its ID from the task list.
 
 ## When to Use This Tool
@@ -209,6 +211,7 @@ ${task.owner ? `Owner: ${task.owner}` : ''}`;
 export class TaskList extends BaseTool {
   static readonly toolName = 'TaskList';
   id: string = 'TaskList';
+  displayDescription = undefined;
   description = `Use this tool to list all tasks in the current task list.
 
 ## When to Use This Tool
@@ -319,6 +322,7 @@ Returns a summary list of all tasks with:
 export class TaskUpdate extends BaseTool {
   static readonly toolName = 'TaskUpdate';
   id: string = 'TaskUpdate';
+  displayDescription = 'taskId';
   description = `Use this tool to update a task in the task list.
 
 ## When to Use This Tool

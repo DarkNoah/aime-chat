@@ -59,20 +59,13 @@ import {
   TabsTrigger,
 } from '@/renderer/components/ui/tabs';
 import { Separator } from '@/renderer/components/ui/separator';
-import {
-  PromptInputButton,
-  PromptInputTools,
-} from '@/renderer/components/ai-elements/prompt-input';
-import { BotIcon, WrenchIcon } from 'lucide-react';
-import { ChatToolSelector } from '@/renderer/components/chat-ui/chat-tool-selector';
+import { PromptInputTools } from '@/renderer/components/ai-elements/prompt-input';
 import { ChatAgentSelector } from '@/renderer/components/chat-ui/chat-agent-selector';
 import { ChatModelSelect } from '@/renderer/components/chat-ui/chat-model-select';
 import { Agent } from '@/types/agent';
 import { useGlobal } from '@/renderer/hooks/use-global';
 interface ChatSubmitOptions {
   model?: string;
-  tools?: string[];
-  subAgents?: string[];
   agentId?: string;
 }
 interface CronRunRecord {
@@ -340,8 +333,6 @@ function CronsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [form, setForm] = useState<CronFormData>(emptyForm);
   const [builder, setBuilder] = useState<CronBuilderState>(defaultBuilderState);
-  const [tools, setTools] = useState<string[]>([]);
-  const [subAgents, setSubAgents] = useState<string[]>([]);
   const [runsDialogOpen, setRunsDialogOpen] = useState(false);
   const [viewingCron, setViewingCron] = useState<CronItem | null>(null);
   const [runningIds, setRunningIds] = useState<Set<string>>(() => new Set());
@@ -399,8 +390,6 @@ function CronsPage() {
       submitOptions: {
         agentId: appInfo.defaultAgent,
         model,
-        tools: agent?.tools ?? [],
-        subAgents: agent?.subAgents ?? [],
       },
       projectId: '',
       isActive: true,
@@ -419,8 +408,6 @@ function CronsPage() {
       description: item.description || '',
       submitOptions: {
         agentId: item.submitOptions?.agentId,
-        tools: item.submitOptions?.tools ?? [],
-        subAgents: item.submitOptions?.subAgents ?? [],
         model: item.submitOptions?.model,
       },
       projectId: item.projectId || '',
@@ -574,21 +561,14 @@ function CronsPage() {
   );
 
   const handleAgentChanged = (agent: Agent) => {
-    const agentTools = [...(agent?.tools || [])];
-    const agentSubAgents = [...(agent?.subAgents || [])];
-    agentTools.push(...(form?.submitOptions?.tools || []));
-    agentSubAgents.push(...(form?.submitOptions?.subAgents || []));
-
     setForm({
       ...form,
       submitOptions: {
         ...form.submitOptions,
-        tools: [...new Set(agentTools)],
         model:
           form.submitOptions?.model ||
           agent?.defaultModelId ||
           appInfo.defaultModel?.model,
-        subAgents: [...new Set(agentSubAgents)],
         agentId: agent?.id,
       },
     });
@@ -982,63 +962,6 @@ function CronsPage() {
                     mode="single"
                     onSelectedAgent={(agent) => handleAgentChanged(agent)}
                   ></ChatAgentSelector>
-                  <ChatToolSelector
-                    value={form.submitOptions.tools}
-                    onChange={(_tools) =>
-                      setForm({
-                        ...form,
-                        submitOptions: {
-                          ...form.submitOptions,
-                          tools: _tools ?? [],
-                        },
-                      })
-                    }
-                  >
-                    <div className="relative">
-                      <PromptInputButton
-                        size="icon-xs"
-                        variant={
-                          form.submitOptions?.tools?.length > 0
-                            ? 'default'
-                            : 'ghost'
-                        }
-                      >
-                        <WrenchIcon size={16} />
-                      </PromptInputButton>
-                      <div className="absolute top-3 right-0.5 text-[9px] ">
-                        {form.submitOptions?.tools?.length}
-                      </div>
-                    </div>
-                  </ChatToolSelector>
-                  <ChatAgentSelector
-                    value={form.submitOptions.subAgents ?? []}
-                    onChange={(_subAgents) =>
-                      setForm({
-                        ...form,
-                        submitOptions: {
-                          ...form.submitOptions,
-                          subAgents: _subAgents ?? [],
-                        },
-                      })
-                    }
-                    mode="multiple"
-                  >
-                    <div className="relative">
-                      <PromptInputButton
-                        size="icon-xs"
-                        variant={
-                          form.submitOptions?.subAgents?.length > 0
-                            ? 'default'
-                            : 'ghost'
-                        }
-                      >
-                        <BotIcon size={16} />
-                      </PromptInputButton>
-                      <div className="absolute top-3 right-0.5 text-[9px] text-foreground">
-                        {form.submitOptions?.subAgents?.length}
-                      </div>
-                    </div>
-                  </ChatAgentSelector>
                   <ChatModelSelect
                     className="h-full"
                     value={form.submitOptions.model}

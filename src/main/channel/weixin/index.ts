@@ -1123,7 +1123,6 @@ export class WeixinChannelRuntime {
           agent.defaultModelId ||
           (appInfo.defaultModel?.model as string),
         subAgents: agent.subAgents,
-        tools: agent.tools,
       });
       config.currentThreadId = threadEntity.id;
       await this.saveChannelConfig(config);
@@ -1198,7 +1197,6 @@ export class WeixinChannelRuntime {
       const project = config.currentProjectId
         ? await projectManager.getProject(config.currentProjectId)
         : undefined;
-      const tools = project?.defaultTools || (thread.metadata?.tools as string[]) || [];
       const subAgents =
         project?.defaultSubAgents || (thread.metadata?.subAgents as string[]) || [];
       const model =
@@ -1231,7 +1229,6 @@ export class WeixinChannelRuntime {
             },
           ],
           requireToolApproval: false,
-          tools,
           subAgents,
         },
         {

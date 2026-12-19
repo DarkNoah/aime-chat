@@ -2,12 +2,12 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { ToolUIPart } from 'ai';
 import {
-  buildInteractiveHtmlDocument,
-  INTERACTIVE_HTML_MESSAGE_SOURCE,
-  INTERACTIVE_HTML_RESIZE_MESSAGE,
-  INTERACTIVE_HTML_RESUME_MESSAGE,
-  InteractiveHtmlMessage,
-} from './interactive-html-message';
+  buildIntelligentUIDocument,
+  INTELLIGENT_UI_MESSAGE_SOURCE,
+  INTELLIGENT_UI_RESIZE_MESSAGE,
+  INTELLIGENT_UI_RESUME_MESSAGE,
+  IntelligentUIMessage,
+} from './intelligent-ui-message';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -17,7 +17,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 const part = {
-  type: 'tool-InteractiveHtml',
+  type: 'tool-IntelligentUI',
   toolCallId: 'tool-call-1',
   state: 'input-available',
   input: {
@@ -26,18 +26,18 @@ const part = {
   },
 } as unknown as ToolUIPart;
 
-describe('InteractiveHtmlMessage', () => {
+describe('IntelligentUIMessage', () => {
   it('shows optional tips above the interactive content', () => {
-    render(<InteractiveHtmlMessage part={part} />);
+    render(<IntelligentUIMessage part={part} />);
 
-    expect(screen.queryByText('tools.interactive_html_tips')).not.toBeNull();
+    expect(screen.queryByText('tools.intelligent_ui_tips')).not.toBeNull();
     expect(
       screen.queryByText('Review the values before continuing.'),
     ).not.toBeNull();
   });
 
   it('builds a sandbox document with the interaction bridge and CSP', () => {
-    const document = buildInteractiveHtmlDocument('<button>Continue</button>');
+    const document = buildIntelligentUIDocument('<button>Continue</button>');
 
     expect(document).toContain('Content-Security-Policy');
     expect(document).toContain("default-src 'none'");
@@ -52,14 +52,14 @@ describe('InteractiveHtmlMessage', () => {
   it('accepts resize messages and resumes only once with normalized data', () => {
     const onResume = jest.fn();
     render(
-      <InteractiveHtmlMessage
+      <IntelligentUIMessage
         part={part}
         suspendedData={{ runId: 'run-1' }}
         onResume={onResume}
       />,
     );
 
-    const iframe = screen.getByTitle('tools.interactive_html_title');
+    const iframe = screen.getByTitle('tools.intelligent_ui_title');
     const source = (iframe as HTMLIFrameElement).contentWindow;
 
     act(() => {
@@ -67,8 +67,8 @@ describe('InteractiveHtmlMessage', () => {
         new MessageEvent('message', {
           source,
           data: {
-            source: INTERACTIVE_HTML_MESSAGE_SOURCE,
-            type: INTERACTIVE_HTML_RESIZE_MESSAGE,
+            source: INTELLIGENT_UI_MESSAGE_SOURCE,
+            type: INTELLIGENT_UI_RESIZE_MESSAGE,
             height: 240,
           },
         }),
@@ -79,8 +79,8 @@ describe('InteractiveHtmlMessage', () => {
     const resumeMessage = new MessageEvent('message', {
       source,
       data: {
-        source: INTERACTIVE_HTML_MESSAGE_SOURCE,
-        type: INTERACTIVE_HTML_RESUME_MESSAGE,
+        source: INTELLIGENT_UI_MESSAGE_SOURCE,
+        type: INTELLIGENT_UI_RESUME_MESSAGE,
         resumeData: { answer: 'yes', values: [1, 2] },
       },
     });
@@ -93,28 +93,28 @@ describe('InteractiveHtmlMessage', () => {
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onResume).toHaveBeenCalledWith({ answer: 'yes', values: [1, 2] });
     expect(
-      screen.queryByText('tools.interactive_html_submitted'),
+      screen.queryByText('tools.intelligent_ui_submitted'),
     ).not.toBeNull();
   });
 
   it('rejects non-object resume data', () => {
     const onResume = jest.fn();
     render(
-      <InteractiveHtmlMessage
+      <IntelligentUIMessage
         part={part}
         suspendedData={{ runId: 'run-1' }}
         onResume={onResume}
       />,
     );
 
-    const iframe = screen.getByTitle('tools.interactive_html_title');
+    const iframe = screen.getByTitle('tools.intelligent_ui_title');
     act(() => {
       window.dispatchEvent(
         new MessageEvent('message', {
           source: (iframe as HTMLIFrameElement).contentWindow,
           data: {
-            source: INTERACTIVE_HTML_MESSAGE_SOURCE,
-            type: INTERACTIVE_HTML_RESUME_MESSAGE,
+            source: INTELLIGENT_UI_MESSAGE_SOURCE,
+            type: INTELLIGENT_UI_RESUME_MESSAGE,
             resumeData: ['not', 'an', 'object'],
           },
         }),
@@ -124,7 +124,7 @@ describe('InteractiveHtmlMessage', () => {
     expect(onResume).not.toHaveBeenCalled();
     expect(
       screen.queryByText(
-        'tools.interactive_html_error: tools.interactive_html_invalid_resume_data',
+        'tools.intelligent_ui_error: tools.intelligent_ui_invalid_resume_data',
       ),
     ).not.toBeNull();
   });

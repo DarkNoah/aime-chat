@@ -15,6 +15,7 @@ import { glob } from 'fast-glob';
 export class Glob extends BaseTool {
   static readonly toolName = 'Glob';
   id: string = 'Glob';
+  displayDescription = 'pattern';
   description: string = `- Fast file pattern matching tool that works with any codebase size
 - Supports glob patterns like "**/\\*.js" or "src/**/\\*.ts"
 - Returns matching file paths sorted by modification time
@@ -34,7 +35,11 @@ export class Glob extends BaseTool {
         'The directory to search in. If not specified, the current working directory will be used. IMPORTANT: Omit this field to use the default directory. DO NOT enter "undefined" or "null" - simply omit it for the default behavior. Must be a valid directory path if provided.',
       ),
   });
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'Matching paths relative to the search directory, one per line (at most 140, then a truncation note), or "No files found".',
+    );
   // requireApproval: true,
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,

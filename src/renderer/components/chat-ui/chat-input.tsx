@@ -1,7 +1,6 @@
 /* eslint-disable react/require-default-props */
 import type { InlineChatImage } from '@/renderer/lib/inline-chat-image';
 import {
-  BotIcon,
   BrainIcon,
   CameraIcon,
   CheckIcon,
@@ -10,7 +9,6 @@ import {
   MicIcon,
   SirenIcon,
   SquareIcon,
-  WrenchIcon,
   ShieldUserIcon,
   ShieldCheck,
 } from 'lucide-react';
@@ -67,11 +65,6 @@ import {
   ContextTrigger,
 } from '../ai-elements/context';
 import { Suggestion, Suggestions } from '../ai-elements/suggestion';
-import {
-  ChatToolSelector,
-  getEffectiveTools,
-  splitToolSelection,
-} from './chat-tool-selector';
 import { IconAlertCircle, IconTrash } from '@tabler/icons-react';
 import { Separator } from '../ui/separator';
 import {
@@ -87,7 +80,6 @@ import {
 } from '../ui/alert-dialog';
 import { useTranslation } from 'react-i18next';
 import { Tooltip, TooltipTrigger, TooltipContent } from '../ui/tooltip';
-import { ChatAgentSelector } from './chat-agent-selector';
 import {
   ModelSelectorLogo,
   ModelSelectorName,
@@ -132,9 +124,6 @@ export type ChatInputProps = Omit<PromptInputProps, 'onSubmit'> & {
       model?: string;
       webSearch?: boolean;
       think?: boolean;
-      tools?: string[];
-      disabledAutoSkills?: string[];
-      subAgents?: string[];
       requireToolApproval?: boolean;
       agentId?: string;
     },
@@ -147,8 +136,6 @@ export type ChatInputProps = Omit<PromptInputProps, 'onSubmit'> & {
   showWebSearch?: boolean;
   showThink?: boolean;
   showModelSelect?: boolean;
-  showToolSelector?: boolean;
-  showAgentSelector?: boolean;
   showGoal?: boolean;
   model?: string;
   onModelChange?: (model: string) => void;
@@ -164,15 +151,10 @@ export interface ChatInputRef {
   clearInput: () => void;
   setInput: (input: string) => void;
   setModel: (model: string) => void;
-  setTools: (toolNames: string[]) => void;
-  setDisabledAutoSkills: (skillIds: string[]) => void;
-  setSubAgents: (subAgentIds: string[]) => void;
   setThink: (think: boolean) => void;
   setGoal: (goal: GoalConfig) => void;
   insertFileSelections: (references: ChatFileSelectionReference[]) => void;
   addImages: (images: InlineChatImage[]) => void;
-  getTools: () => string[];
-  getDisabledAutoSkills: () => string[];
 }
 
 type ChatInputInnerProps = ChatInputProps & {
@@ -190,8 +172,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
     showMic = false,
     showWebSearch = false,
     showModelSelect = false,
-    showToolSelector = false,
-    showAgentSelector = false,
     showGoal = false,
     showThink = false,
     model,
@@ -229,10 +209,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
   const [webSearch, setWebSearch] = useState(false);
   const [useMicrophone, setUseMicrophone] = useState<boolean>(false);
   const [think, setThink] = useState(false);
-  const [tools, setTools] = useState<string[]>([]);
-  const [autoLoadSkillIds, setAutoLoadSkillIds] = useState<string[]>([]);
-  const [disabledAutoSkills, setDisabledAutoSkills] = useState<string[]>([]);
-  const [subAgents, setSubAgents] = useState<string[]>([]);
   const [slashCommands, setSlashCommands] = useState<SlashCommandDefinition[]>(
     ChatSlashCommandConfig,
   );
@@ -275,25 +251,8 @@ function ChatInputInner(props: ChatInputInnerProps) {
     setModel: (_model: string) => {
       onModelChange?.(_model);
     },
-    setTools: (toolNames: string[]) => {
-      setTools(
-        (toolNames ?? []).filter((id) => !autoLoadSkillIds.includes(id)),
-      );
-    },
-    setDisabledAutoSkills: (skillIds: string[]) => {
-      setDisabledAutoSkills(skillIds ?? []);
-    },
     setGoal: (_goal: GoalConfig) => {
       setGoal(_goal ?? { enable: false, objective: '', status: null });
-    },
-    getTools: () => {
-      return tools;
-    },
-    getDisabledAutoSkills: () => {
-      return disabledAutoSkills;
-    },
-    setSubAgents: (subAgentIds: string[]) => {
-      setSubAgents(subAgentIds ?? []);
     },
     setThink: (val: boolean) => {
       setThink(val);
@@ -312,11 +271,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
     const availableTools = await window.electron.tools.getAvailableTools({
       threadId,
     });
-    setAutoLoadSkillIds(
-      (availableTools[ToolType.SKILL] ?? [])
-        .filter((skill) => skill.autoLoad)
-        .map((skill) => skill.id),
-    );
 
     const skills: SlashCommandDefinition[] = (
       availableTools[ToolType.SKILL] ?? []
@@ -347,26 +301,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
     };
   }, [getSlashCommands]);
 
-  useEffect(() => {
-    const autoLoadIds = new Set(autoLoadSkillIds);
-    setTools((current) => current.filter((id) => !autoLoadIds.has(id)));
-    setDisabledAutoSkills((current) =>
-      current.filter((id) => autoLoadIds.has(id)),
-    );
-  }, [autoLoadSkillIds]);
-
-  const effectiveTools = getEffectiveTools(
-    tools,
-    autoLoadSkillIds,
-    disabledAutoSkills,
-  );
-
-  const handleToolsChange = (nextTools: string[]) => {
-    const nextSelection = splitToolSelection(nextTools, autoLoadSkillIds);
-    setTools(nextSelection.tools);
-    setDisabledAutoSkills(nextSelection.disabledAutoSkills);
-  };
-
   const handleInstantSlashItem = useCallback(
     (item: SlashCommandDefinition) => {
       if (item.id === 'compact') {
@@ -376,24 +310,12 @@ function ChatInputInner(props: ChatInputInnerProps) {
             model,
             webSearch,
             think,
-            tools,
-            disabledAutoSkills,
-            subAgents,
             requireToolApproval,
           },
         );
       }
     },
-    [
-      disabledAutoSkills,
-      model,
-      onSubmit,
-      requireToolApproval,
-      subAgents,
-      think,
-      tools,
-      webSearch,
-    ],
+    [model, onSubmit, requireToolApproval, think, webSearch],
   );
 
   return (
@@ -421,9 +343,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
                 model,
                 webSearch,
                 think,
-                tools,
-                disabledAutoSkills,
-                subAgents,
                 requireToolApproval,
               });
             }
@@ -489,44 +408,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
                 >
                   <GlobeIcon size={16} />
                 </PromptInputButton>
-              )}
-              {showToolSelector && (
-                <ChatToolSelector
-                  threadId={threadId}
-                  value={effectiveTools}
-                  onChange={handleToolsChange}
-                >
-                  <div className="relative">
-                    <PromptInputButton
-                      size="icon-xs"
-                      variant={effectiveTools.length > 0 ? 'default' : 'ghost'}
-                    >
-                      <WrenchIcon size={16} />
-                    </PromptInputButton>
-                    <div className="absolute top-3 right-0.5 text-[9px] ">
-                      {effectiveTools.length}
-                    </div>
-                  </div>
-                </ChatToolSelector>
-              )}
-              {showAgentSelector && (
-                <ChatAgentSelector
-                  value={subAgents ?? []}
-                  onChange={setSubAgents}
-                  mode="multiple"
-                >
-                  <div className="relative">
-                    <PromptInputButton
-                      size="icon-xs"
-                      variant={subAgents.length > 0 ? 'default' : 'ghost'}
-                    >
-                      <BotIcon size={16} />
-                    </PromptInputButton>
-                    <div className="absolute top-3 right-0.5 text-[9px] ">
-                      {subAgents.length}
-                    </div>
-                  </div>
-                </ChatAgentSelector>
               )}
               {showGoal && (
                 <ChatGoal

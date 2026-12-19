@@ -32,6 +32,8 @@ export class MemoryRead extends BaseTool {
 
   id: string = 'MemoryRead';
 
+  displayDescription = 'name';
+
   description = `Read from the selected memory wiki (a persistent, LLM-maintained knowledge base).
 - target "index": returns the full ${INDEX_DOC_NAME} (table of contents of the wiki)
 - target "log": returns the full ${LOG_DOC_NAME} (timeline of memory updates)
@@ -120,6 +122,8 @@ export class MemoryWrite extends BaseTool {
 
   id: string = 'MemoryWrite';
 
+  displayDescription = 'name';
+
   description = `Write to the selected memory wiki.
 - target "index": rewrite/append ${INDEX_DOC_NAME} (the table of contents)
 - target "log": append a timestamped entry to ${LOG_DOC_NAME} (chronological record)
@@ -207,6 +211,8 @@ export class MemorySearch extends BaseTool {
 
   id: string = 'MemorySearch';
 
+  displayDescription = 'query';
+
   description = `Search across the selected memory wiki. Returns the most relevant chunks
 from index, log and topic pages with their source page names.`;
 
@@ -252,6 +258,8 @@ export class MemoryDelete extends BaseTool {
 
   id: string = 'MemoryDelete';
 
+  displayDescription = 'name';
+
   description = `Delete a topic page from the selected memory wiki by name. ${INDEX_DOC_NAME} and ${LOG_DOC_NAME} cannot be deleted (they are system pages).`;
 
   inputSchema = z.object({
@@ -279,6 +287,8 @@ export class MemoryList extends BaseTool {
   static readonly toolName = 'MemoryList';
 
   id: string = 'MemoryList';
+
+  displayDescription = 'type';
 
   description = `List a page of topic and timeline items in the selected memory wiki (excluding ${INDEX_DOC_NAME} and ${LOG_DOC_NAME}). Returns name, role, and last-updated time for each page.`;
 

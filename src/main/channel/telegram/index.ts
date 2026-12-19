@@ -49,9 +49,6 @@ export const enum Commands {
   STATUS = 'status',
   SETMODEL = 'set_model',
   SETAGENT = 'set_agent',
-  SETTOOLS = 'set_tools',
-  SETSKILLS = 'set_skills',
-  SETSUBAGENTS = 'set_subagents',
   SESSIONS = 'sessions',
 }
 
@@ -93,16 +90,6 @@ type TelegramSelectableModel = {
   text: string;
 };
 
-type TelegramAvailableTool = {
-  id: string;
-  name: string;
-  isToolkit: boolean;
-  tools?: {
-    id: string;
-    name: string;
-  }[];
-};
-
 type PendingAskQuestion = {
   id: string;
   threadId: string;
@@ -117,13 +104,11 @@ type PendingAskQuestion = {
   ctx: Context;
   model: string;
   agentId: string;
-  tools: string[];
   subAgents: string[];
 };
 
 const TELEGRAM_MIN_EDIT_INTERVAL_MS = 2500;
 const TELEGRAM_TYPING_INTERVAL_MS = 4000;
-const TELEGRAM_TOOLS_PAGE_SIZE = 8;
 const TELEGRAM_PROJECTS_PAGE_SIZE = 8;
 const TELEGRAM_BUTTON_TEXT_LIMIT = 18;
 const fileTagRegex = /<file>([\s\S]*?)<\/file>/g;
@@ -605,7 +590,6 @@ export class TelegramChannelRuntime {
         resourceId: projectId ? `project:${projectId}` : undefined,
         model: agent.defaultModelId || appInfo.defaultModel?.model as string,
         subAgents: agent.subAgents,
-        tools: agent.tools,
       });
       config.currentThreadId = threadEntity.id;
       const channelEntity = await this.channelRepository.findOneBy({ id: this.channel.id });
@@ -662,7 +646,6 @@ export class TelegramChannelRuntime {
       if (projectId) {
         project = await projectManager.getProject(projectId);
       }
-      const tools = project?.defaultTools || thread?.metadata?.tools as string[] || [];
       const subAgents = project?.defaultSubAgents || thread?.metadata?.subAgents as string[] || [];
       const model = project?.defaultModelId || thread?.metadata?.model as string || '';
       const agentId = project?.defaultAgentId || thread?.metadata?.agentId as string || '';
@@ -679,7 +662,6 @@ export class TelegramChannelRuntime {
           role: 'user',
         }],
         requireToolApproval: false,
-        tools,
         subAgents,
       }, {
         onStart: responder.onStart,
@@ -698,7 +680,6 @@ export class TelegramChannelRuntime {
         await this.handleSuspendedAskQuestions(result, input.ctx, input.threadId, {
           model,
           agentId,
-          tools,
           subAgents,
         });
       }
@@ -1260,7 +1241,7 @@ export class TelegramChannelRuntime {
     result: { runId?: string; messages?: any[] },
     ctx: Context,
     threadId: string,
-    opts: { model: string; agentId: string; tools: string[]; subAgents: string[] },
+    opts: { model: string; agentId: string; subAgents: string[] },
   ): Promise<void> {
     if (!result.runId || !result.messages?.length) return;
 
@@ -1287,7 +1268,6 @@ export class TelegramChannelRuntime {
         ctx,
         model: opts.model,
         agentId: opts.agentId,
-        tools: opts.tools,
         subAgents: opts.subAgents,
       };
       this.pendingAskQuestions.set(pendingId, pending);
@@ -1332,7 +1312,6 @@ export class TelegramChannelRuntime {
         resumeData: { answers },
         messages: [],
         requireToolApproval: false,
-        tools: pending.tools,
         subAgents: pending.subAgents,
       }, {
         onStart: responder.onStart,
@@ -1352,7 +1331,6 @@ export class TelegramChannelRuntime {
         await this.handleSuspendedAskQuestions(result, pending.ctx, pending.threadId, {
           model: pending.model,
           agentId: pending.agentId,
-          tools: pending.tools,
           subAgents: pending.subAgents,
         });
       }
@@ -1378,21 +1356,11 @@ export class TelegramChannelRuntime {
       { command: Commands.SESSIONS, description: 'List sessions.' },
       { command: Commands.SETMODEL, description: 'Set the model for the current session.' },
       { command: Commands.SETAGENT, description: 'Set the agent for the current session.' },
-      { command: Commands.SETTOOLS, description: 'Set the tools for the current session.' },
-      { command: Commands.SETSKILLS, description: 'Set the skills for the current session.' },
-      { command: Commands.SETSUBAGENTS, description: 'Set the sub-agents for the current session.' }
     ];
   };
 
   private encodeTelegramToken(id: string) {
     return createHash('sha256').update(id).digest('base64url').slice(0, 16);
-  }
-
-  private async getCurrentToolSelection(project?: Project, thread?: ThreadState): Promise<string[]> {
-    const appInfo = await appManager.getInfo();
-    const agentId = project?.defaultAgentId || thread?.metadata?.agentId as string || appInfo.defaultAgent;
-    const agent = await agentManager.getAgent(agentId);
-    return [...new Set(project?.defaultTools || thread?.metadata?.tools as string[] || agent?.tools || [])];
   }
 
   private async buildCommandContext(currentThreadId?: string): Promise<TelegramCommandContext> {
@@ -1421,34 +1389,6 @@ export class TelegramChannelRuntime {
     })));
   }
 
-  private async getAvailableTools(toolType: ToolType): Promise<TelegramAvailableTool[]> {
-    const tools = await toolsManager.getAvailableTools({
-      isActive: true,
-    });
-
-    const availableTools = (tools[toolType] || []).map((item) => ({
-      id: item.id,
-      name: item.name,
-      isToolkit: item.isToolkit,
-      tools: item.tools?.map((tool) => ({
-        id: tool.id,
-        name: tool.name,
-      })),
-    }));
-
-    const _tools = [];
-
-    for (const item of availableTools) {
-      if (item.isToolkit) {
-        _tools.push(...item.tools);
-      } else {
-        _tools.push(item);
-      }
-    }
-
-    return _tools;
-  }
-
   private formatToolList(title: string, values: string[], mapper?: (value: string) => string) {
     const items = values.length > 0
       ? values.map((value) => ` - ${mapper ? mapper(value) : value}`).join('\n')
@@ -1474,8 +1414,7 @@ export class TelegramChannelRuntime {
     const provider = modelId ? await providersManager.getProvider(modelId.split('/')[0]) : undefined;
     const agentId = project?.defaultAgentId || thread.metadata?.agentId as string || appInfo.defaultAgent;
     const agent = await agentManager.getAgent(agentId);
-    const tools = [...new Set(project?.defaultTools || thread.metadata?.tools as string[] || agent.tools || [])];
-    const subAgents = [...new Set(project?.defaultSubAgents || thread.metadata?.subAgents as string[] || agent.subAgents || [])];
+    const subAgents = [...new Set(agent.subAgents || [])];
 
     output.push(`Thread Id: ${currentThreadId}`);
     output.push(`Thread Title: ${thread.title}`);
@@ -1484,9 +1423,7 @@ export class TelegramChannelRuntime {
     output.push(`Model: ${provider ? provider.name : ''}/${modelId?.split('/')?.slice(1).join('/') || 'N/A'}`);
     output.push(`Usage: ${totalTokens || 'N/A'} ${maxTokens ? `(${usageRate.toFixed(2)}%)` : ''}`);
     output.push(`Agent: ${agentId}`);
-    output.push(this.formatToolList('Tools', tools.filter((value) => value.startsWith(ToolType.BUILD_IN)), (value) => value.slice(value.indexOf(':') + 1)));
-    output.push(this.formatToolList('Skills', tools.filter((value) => value.startsWith(ToolType.SKILL)), (value) => value.slice(value.indexOf(':') + 1)));
-    output.push(this.formatToolList('MCP', tools.filter((value) => value.startsWith(ToolType.MCP)), (value) => value.slice(value.indexOf(':') + 1)));
+    output.push(`Tool Mode: ${agent.toolMode}`);
     output.push(this.formatToolList('Sub Agents', subAgents));
 
     return output.join('\n');
@@ -1518,23 +1455,6 @@ export class TelegramChannelRuntime {
       await this.updateCurrentThreadMetadata(config.currentThreadId, (metadata) => ({
         ...metadata,
         model: modelId,
-      }));
-    }
-  }
-
-  private async updateToolSelection(toolType: ToolType, config: TelegramChannelConfig, nextTools: string[]): Promise<void> {
-
-    if (config.currentProjectId) {
-      const project = await projectManager.getProject(config.currentProjectId);
-      project.defaultTools = [...new Set([...nextTools, ...project.defaultTools.filter(x => !x.startsWith(toolType + ":"))])];
-      await projectManager.projectsRepository.save(project);
-      return;
-    }
-
-    if (config.currentThreadId) {
-      await this.updateCurrentThreadMetadata(config.currentThreadId, (metadata) => ({
-        ...metadata,
-        tools: [...new Set([...nextTools, ...(metadata.tools as string[] || []).filter(x => !x.startsWith(toolType + ":"))])],
       }));
     }
   }
@@ -1592,55 +1512,6 @@ export class TelegramChannelRuntime {
     return { text, keyboard };
   }
 
-  private buildToolsKeyboard(
-    toolType: ToolType,
-    availableTools: { id: string; name: string }[],
-    selectedTools: string[],
-    page: number,
-  ) {
-    const totalPages = Math.max(1, Math.ceil(availableTools.length / TELEGRAM_TOOLS_PAGE_SIZE));
-    const safePage = Math.min(Math.max(page, 0), totalPages - 1);
-    const start = safePage * TELEGRAM_TOOLS_PAGE_SIZE;
-    const pageItems = availableTools.slice(start, start + TELEGRAM_TOOLS_PAGE_SIZE);
-    const selectedSet = new Set(selectedTools);
-
-    let keyboard = new InlineKeyboard();
-    for (const item of pageItems) {
-      const token = this.encodeTelegramToken(item.id);
-      const label = this.formatTelegramButtonText(item.name, selectedSet.has(item.id) ? '✅ ' : '');
-      keyboard = keyboard.text(label, `toggle:${toolType.toLowerCase()}:${token}:${safePage}`).row();
-    }
-
-    if (totalPages > 1) {
-      if (safePage > 0) {
-        keyboard = keyboard.text('⬅️ Prev', `page:${toolType.toLowerCase()}:${safePage - 1}`);
-      }
-      keyboard = keyboard.text(`${safePage + 1}/${totalPages}`, `page:${toolType.toLowerCase()}:noop`);
-      if (safePage < totalPages - 1) {
-        keyboard = keyboard.text('Next ➡️', `page:${toolType.toLowerCase()}:${safePage + 1}`);
-      }
-    }
-
-    return { keyboard, safePage, totalPages, pageItems };
-  }
-
-  private renderToolsMessage(
-    toolType: ToolType,
-    availableTools: { id: string; name: string }[],
-    selectedTools: string[],
-    page: number,
-  ) {
-    const { keyboard, safePage, totalPages, pageItems } = this.buildToolsKeyboard(toolType, availableTools, selectedTools, page);
-    const text = [
-      '🧰 Select tools for the current session:',
-      `Selected: ${selectedTools.length}`,
-      `Page: ${safePage + 1}/${totalPages}`,
-      pageItems.length === 0 ? 'No tools found.' : 'Tap a tool to enable or disable it.',
-    ].join('\n');
-
-    return { text, keyboard };
-  }
-
 
   executeCommand = async (command: string, text: string, ctx: Context) => {
     const arg = text.startsWith(`/${command} `) ? text.slice(command.length + 1).trim() : undefined;
@@ -1680,7 +1551,6 @@ export class TelegramChannelRuntime {
           agentId,
           model: project?.defaultModelId || agent.defaultModelId || appInfo.defaultModel?.model as string,
           subAgents: project?.defaultSubAgents || agent.subAgents,
-          tools: project?.defaultTools || agent.tools,
           resourceId: currentProjectId ? `project:${currentProjectId}` : undefined,
         });
         config.currentThreadId = threadEntity.id;
@@ -1703,14 +1573,12 @@ export class TelegramChannelRuntime {
         await ctx.reply('⏹️ Current session has been stopped.');
         return;
       case Commands.COMPACT: {
-        const tools = thread?.metadata?.tools as string[] ?? [];
         const subAgents = thread?.metadata?.subAgents as string[] ?? [];
         const model = thread?.metadata?.model as string ?? '';
         await ctx.reply('🗜️ Compacting current session...');
         const result = await mastraManager.chat(undefined, {
           chatId: config.currentThreadId as string,
           model,
-          tools,
           subAgents,
           requireToolApproval: false,
           messages: [
@@ -1767,38 +1635,6 @@ export class TelegramChannelRuntime {
         });
         return;
       }
-      case Commands.SETTOOLS: {
-        const availableTools = await this.getAvailableTools(ToolType.BUILD_IN);
-
-        if (availableTools.length === 0) {
-          await ctx.reply('No tools found.');
-          return;
-        }
-
-        const selectedTools = (await this.getCurrentToolSelection(project, thread)).filter(x => x.startsWith(ToolType.BUILD_IN));
-        const { text, keyboard } = this.renderToolsMessage(ToolType.BUILD_IN, availableTools, selectedTools, 0);
-
-        await ctx.reply(text, {
-          reply_markup: keyboard,
-        });
-        return;
-      }
-      case Commands.SETSKILLS: {
-        const availableTools = await this.getAvailableTools(ToolType.SKILL);
-
-        if (availableTools.length === 0) {
-          await ctx.reply('No tools found.');
-          return;
-        }
-
-        const selectedTools = (await this.getCurrentToolSelection(project, thread)).filter(x => x.startsWith(ToolType.SKILL));
-        const { text, keyboard } = this.renderToolsMessage(ToolType.SKILL, availableTools, selectedTools, 0);
-
-        await ctx.reply(text, {
-          reply_markup: keyboard,
-        });
-        return;
-      }
     }
   };
 
@@ -1823,7 +1659,6 @@ export class TelegramChannelRuntime {
           resourceId: `project:${projectId}`,
           agentId: agentEntity.id,
           model: project.defaultAgentId || agentEntity.defaultModelId || appInfo.defaultModel?.model as string,
-          tools: agentEntity.tools,
           subAgents: agentEntity.subAgents,
         });
         config.currentThreadId = thread.id;
@@ -1871,7 +1706,6 @@ Default model: ${thread.metadata?.model?.split('/').slice(1).join('/') as string
       if (config.currentProjectId) {
         const project = await projectManager.getProject(config.currentProjectId);
         project.defaultAgentId = agentId;
-        project.defaultTools = agent.tools;
         project.defaultSubAgents = agent.subAgents;
         await projectManager.projectsRepository.save(project);
       } else {
@@ -1884,7 +1718,6 @@ Default model: ${thread.metadata?.model?.split('/').slice(1).join('/') as string
           metadata: {
             ...thread.metadata,
             agentId: agentId,
-            tools: thread.metadata.tools,
             subAgents: thread.metadata.subAgents,
           },
           updatedAt: new Date(),
@@ -1907,91 +1740,6 @@ Default model: ${thread.metadata?.model?.split('/').slice(1).join('/') as string
       const config = await this.getChannelConfig();
       await this.updateModelSelection(config, model.id);
       await ctx.reply(`${model.text} has been selected.`);
-    });
-
-    bot.callbackQuery(/^page:build-in:(noop|\d+)$/, async (ctx) => {
-      await ctx.answerCallbackQuery();
-      const value = ctx.callbackQuery.data.split(':')[2];
-      if (value === 'noop') {
-        return;
-      }
-
-      const commandContext = await this.buildCommandContext();
-      const availableTools = await this.getAvailableTools(ToolType.BUILD_IN);
-      const selectedTools = (await this.getCurrentToolSelection(commandContext.project, commandContext.thread)).filter(x => x.startsWith(ToolType.BUILD_IN));
-      const { text, keyboard } = this.renderToolsMessage(ToolType.BUILD_IN, availableTools, selectedTools, Number(value));
-
-      await ctx.editMessageText(text, {
-        reply_markup: keyboard,
-      });
-    });
-
-    bot.callbackQuery(/^toggle:build-in:[A-Za-z0-9_-]+:\d+$/, async (ctx) => {
-      await ctx.answerCallbackQuery();
-      const [, , token, pageValue] = ctx.callbackQuery.data.split(':');
-      const page = Number(pageValue);
-      const commandContext = await this.buildCommandContext();
-      const availableTools = await this.getAvailableTools(ToolType.BUILD_IN);
-      const tool = availableTools.find((item) => this.encodeTelegramToken(item.id) === token);
-
-      if (!tool) {
-        await ctx.reply('Tool not found.');
-        return;
-      }
-
-      const currentTools = (await this.getCurrentToolSelection(commandContext.project, commandContext.thread)).filter(x => x.startsWith(ToolType.BUILD_IN));
-      const nextTools = currentTools.includes(tool.id)
-        ? currentTools.filter((item) => item !== tool.id)
-        : [...currentTools, tool.id];
-
-      await this.updateToolSelection(ToolType.BUILD_IN, commandContext.config, nextTools);
-
-      const { text, keyboard } = this.renderToolsMessage(ToolType.BUILD_IN, availableTools, nextTools, page);
-      await ctx.editMessageText(text, {
-        reply_markup: keyboard,
-      });
-    });
-
-    bot.callbackQuery(/^page:skill:(noop|\d+)$/, async (ctx) => {
-      await ctx.answerCallbackQuery();
-      const value = ctx.callbackQuery.data.split(':')[2];
-      if (value === 'noop') {
-        return;
-      }
-      const commandContext = await this.buildCommandContext();
-      const availableSkills = await this.getAvailableTools(ToolType.SKILL);
-      const selectedTools = (await this.getCurrentToolSelection(commandContext.project, commandContext.thread)).filter(x => x.startsWith(ToolType.SKILL));
-      const { text, keyboard } = this.renderToolsMessage(ToolType.SKILL, availableSkills, selectedTools, Number(value));
-
-      await ctx.editMessageText(text, {
-        reply_markup: keyboard,
-      });
-    });
-
-    bot.callbackQuery(/^toggle:skill:[A-Za-z0-9_-]+:\d+$/, async (ctx) => {
-      await ctx.answerCallbackQuery();
-      const [, , token, pageValue] = ctx.callbackQuery.data.split(':');
-      const page = Number(pageValue);
-      const commandContext = await this.buildCommandContext();
-      const availableTools = await this.getAvailableTools(ToolType.SKILL);
-      const tool = availableTools.find((item) => this.encodeTelegramToken(item.id) === token);
-
-      if (!tool) {
-        await ctx.reply('Skill not found.');
-        return;
-      }
-
-      const currentTools = (await this.getCurrentToolSelection(commandContext.project, commandContext.thread)).filter(x => x.startsWith(ToolType.SKILL));
-      const nextTools = currentTools.includes(tool.id)
-        ? currentTools.filter((item) => item !== tool.id)
-        : [...currentTools, tool.id];
-
-      await this.updateToolSelection(ToolType.BUILD_IN, commandContext.config, nextTools);
-
-      const { text, keyboard } = this.renderToolsMessage(ToolType.SKILL, availableTools, nextTools, page);
-      await ctx.editMessageText(text, {
-        reply_markup: keyboard,
-      });
     });
 
     bot.callbackQuery(/^aq:[A-Za-z0-9_-]+:\d+:\d+$/, async (ctx) => {

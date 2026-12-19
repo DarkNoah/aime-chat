@@ -622,7 +622,6 @@ class ACPStudioAgent {
       resourceId: `project:${projectId}`,
       agentId: agentId,
       model: modelId,
-      tools: agent?.tools,
     });
 
     const providers = await providersManager.getAvailableModels(ModelType.LLM);
@@ -778,7 +777,6 @@ class ACPStudioAgent {
       projectId,
       model: modeId,
       agentId: agentId,
-      tools: thread.metadata?.tools as string[] || agent.tools || [],
       subAgents: thread.metadata?.subAgents as string[] || agent.subAgents || [],
       webSearch: false,
       requireToolApproval: false,

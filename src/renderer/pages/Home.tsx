@@ -28,11 +28,6 @@ import {
   MessageContent,
   MessageResponse,
 } from '../components/ai-elements/message';
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '../components/ai-elements/reasoning';
 
 import { Response } from '../components/ai-elements/response';
 import { useChat } from '@ai-sdk/react';
@@ -203,19 +198,7 @@ function Home() {
                         </Sources>
                       )}
                     {message?.parts?.map((part, i) => {
-                      if (part.type === 'reasoning')
-                        return (
-                          <Reasoning
-                            key={`${message.id}-${i}`}
-                            className="w-fit"
-                            isStreaming={status === 'streaming'}
-                          >
-                            <ReasoningTrigger />
-                            <ReasoningContent className="whitespace-pre-wrap">
-                              {part.text}
-                            </ReasoningContent>
-                          </Reasoning>
-                        );
+                      if (part.type === 'reasoning') return null;
                       else if (part.type === 'text' && part.text.trim()) {
                         return (
                           <Fragment key={`${message.id}-${i}`}>

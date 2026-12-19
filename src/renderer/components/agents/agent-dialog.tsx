@@ -19,6 +19,11 @@ import {
 } from '@/renderer/components/ui/dialog';
 import { Input } from '@/renderer/components/ui/input';
 import { Textarea } from '@/renderer/components/ui/textarea';
+import { Label } from '@/renderer/components/ui/label';
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from '@/renderer/components/ui/radio-group';
 import {
   Form,
   FormControl,
@@ -28,6 +33,21 @@ import {
   FormLabel,
   FormMessage,
 } from '@/renderer/components/ui/form';
+import { cn } from '@/renderer/lib/utils';
+import { AgentToolMode } from '@/types/agent';
+
+const TOOL_MODE_OPTIONS = [
+  {
+    value: AgentToolMode.INHERIT,
+    labelKey: 'tools_hub.agent.tool_mode_inherit',
+    descriptionKey: 'tools_hub.agent.tool_mode_inherit_description',
+  },
+  {
+    value: AgentToolMode.CUSTOM,
+    labelKey: 'tools_hub.agent.tool_mode_custom',
+    descriptionKey: 'tools_hub.agent.tool_mode_custom_description',
+  },
+];
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
@@ -50,12 +70,18 @@ export function AgentDialog(props: AgentDialogProps) {
       .regex(AGENT_ID_PATTERN, t('tools_hub.agent.id_invalid')),
     name: z.string().trim().min(1, t('common.required')),
     description: z.string().optional(),
+    toolMode: z.nativeEnum(AgentToolMode),
   });
   type AgentFormData = z.infer<typeof agentSchema>;
 
   const form = useForm<AgentFormData>({
     resolver: zodResolver(agentSchema),
-    defaultValues: { id: '', name: '', description: '' },
+    defaultValues: {
+      id: '',
+      name: '',
+      description: '',
+      toolMode: AgentToolMode.INHERIT,
+    },
   });
 
   useEffect(() => {
@@ -79,6 +105,7 @@ export function AgentDialog(props: AgentDialogProps) {
       }
       const result = await window.electron.agents.saveAgent({
         ...payload,
+        toolMode: data.toolMode,
         isActive: true,
       });
       onSubmit?.(payload);
@@ -151,6 +178,49 @@ export function AgentDialog(props: AgentDialogProps) {
                       placeholder={t('tools_hub.agent.description_placeholder')}
                       {...field}
                     />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="toolMode"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('tools_hub.agent.tool_mode')}</FormLabel>
+                  <FormControl>
+                    <RadioGroup
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      className="grid gap-2 sm:grid-cols-2"
+                    >
+                      {TOOL_MODE_OPTIONS.map((option) => (
+                        <Label
+                          key={option.value}
+                          htmlFor={`agent-tool-mode-${option.value}`}
+                          className={cn(
+                            'cursor-pointer items-start rounded-lg border p-3 transition-colors hover:bg-accent/60',
+                            field.value === option.value &&
+                              'border-foreground/50 bg-accent',
+                          )}
+                        >
+                          <RadioGroupItem
+                            id={`agent-tool-mode-${option.value}`}
+                            value={option.value}
+                            className="mt-0.5"
+                          />
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
+                            <span className="font-medium leading-none">
+                              {t(option.labelKey)}
+                            </span>
+                            <span className="text-xs font-normal leading-4 text-muted-foreground">
+                              {t(option.descriptionKey)}
+                            </span>
+                          </span>
+                        </Label>
+                      ))}
+                    </RadioGroup>
                   </FormControl>
                   <FormMessage />
                 </FormItem>

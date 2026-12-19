@@ -44,22 +44,11 @@ export default function SkillGroupDetail() {
   const [skills, setSkills] = useState<Tool[]>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
-  const [autoLoadUpdating, setAutoLoadUpdating] = useState(false);
+  const [activeUpdating, setActiveUpdating] = useState(false);
 
   const groupName = skillGroupName(getRepoDisplayName(repo));
-  const autoLoadCount = skills.filter((skill) => skill.autoLoad).length;
   const activeCount = skills.filter((skill) => skill.isActive).length;
-  const allAutoLoad = skills.length > 0 && autoLoadCount === skills.length;
-
-  let autoLoadStatus = t('tools.auto_load_off');
-  if (allAutoLoad) {
-    autoLoadStatus = t('tools.auto_load_all');
-  } else if (autoLoadCount > 0) {
-    autoLoadStatus = t('tools.auto_load_partial', {
-      count: autoLoadCount,
-      total: skills.length,
-    });
-  }
+  const allActive = skills.length > 0 && activeCount === skills.length;
 
   useDetailBreadcrumb(
     'skills',
@@ -138,16 +127,24 @@ export default function SkillGroupDetail() {
     }
   };
 
-  const handleSetAutoLoad = async (ids: string[], autoLoad: boolean) => {
-    if (ids.length === 0 || autoLoadUpdating) return;
-    setAutoLoadUpdating(true);
+  const handleSetActive = async (ids: string[], isActive: boolean) => {
+    const targets = skills.filter(
+      (skill) => ids.includes(skill.id) && Boolean(skill.isActive) !== isActive,
+    );
+    if (targets.length === 0 || activeUpdating) return;
+    setActiveUpdating(true);
     try {
-      await window.electron.tools.setSkillAutoLoad({ ids, autoLoad });
+      await Promise.all(
+        targets.map((skill) =>
+          window.electron.tools.toggleToolActive(skill.id),
+        ),
+      );
       await loadSkills(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
+      await loadSkills(false);
     } finally {
-      setAutoLoadUpdating(false);
+      setActiveUpdating(false);
     }
   };
 
@@ -192,13 +189,13 @@ export default function SkillGroupDetail() {
         actions={
           <>
             <LabeledSwitch
-              label={autoLoadStatus}
-              checked={allAutoLoad}
-              disabled={autoLoadUpdating || updating}
+              label={t('tools_hub.active')}
+              checked={allActive}
+              disabled={activeUpdating || updating}
               onCheckedChange={() =>
-                handleSetAutoLoad(
+                handleSetActive(
                   skills.map((skill) => skill.id),
-                  !allAutoLoad,
+                  !allActive,
                 )
               }
             />
@@ -224,9 +221,7 @@ export default function SkillGroupDetail() {
             />
           </>
         }
-      >
-        <p className="text-xs text-muted-foreground">{t('tools.auto_load_hint')}</p>
-      </DetailHeader>
+      />
 
       <DetailSection
         title={t('tools.skill_group_installed_skills')}
@@ -267,16 +262,15 @@ export default function SkillGroupDetail() {
                       : t('tools_hub.disabled')
                   }
                 />
-                <label className="relative z-10 flex items-center gap-2 text-xs text-muted-foreground">
-                  {t('tools.auto_load')}
-                  <Switch
-                    checked={skill.autoLoad ?? false}
-                    disabled={autoLoadUpdating}
-                    onCheckedChange={(autoLoad) =>
-                      handleSetAutoLoad([skill.id], autoLoad)
-                    }
-                  />
-                </label>
+                <Switch
+                  className="relative z-10"
+                  aria-label={t('tools_hub.toggle_active', { name })}
+                  checked={Boolean(skill.isActive)}
+                  disabled={activeUpdating}
+                  onCheckedChange={(isActive) =>
+                    handleSetActive([skill.id], isActive)
+                  }
+                />
               </li>
             );
           })}

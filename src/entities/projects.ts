@@ -47,9 +47,6 @@ export class Projects {
   defaultModelId?: string;
 
   @Column('json', { nullable: true })
-  defaultTools?: any;
-
-  @Column('json', { nullable: true })
   defaultSubAgents?: any;
 
   @Column({ default: false })

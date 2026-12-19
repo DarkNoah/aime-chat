@@ -14,7 +14,7 @@ python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/local_models.py" list --t
 省略 `--type` 返回所有受支持类型：`embedding`、`reranker`、`clip`、`ocr`、`other`、`tts`、`stt`、`diarization`。语音模型目录按当前平台提供 MLX 或 PyTorch 版本。结果按类型分组，模型包含：
 
 - `id`：目录中的模型 ID，下载、删除使用此值。
-- `repo`、`download[]`：模型仓库和可选来源，`source` 为 `modelscope` 或 `huggingface`。
+- `repo`、`download[]`：模型仓库和可选来源。embedding / reranker / CLIP / TTS / STT 的 `source` 为 `modelscope` 或 `huggingface`；PP-OCRv6 的 `source` 为 `official`。
 - `isDownloaded`、`status`：文件是否已就绪；状态为 `not_downloaded`、`downloading`、`downloaded`、`incomplete` 或 `deleting`。
 - `modelPath`：模型所在本地目录。
 - `providerModelId`：embedding、reranker、CLIP、TTS、STT 模型用于默认模型设置或知识库创建的完整 ID，例如 `local/bge-m3` 或 `local/Qwen/Qwen3-Embedding-0.6B`。辅助对齐模型不提供此字段。
@@ -22,9 +22,11 @@ python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/local_models.py" list --t
 
 `isDownloaded=true` 表示存在非空配置和所需权重，且没有未完成下载标记。语音模型还会检查 safetensors 分片、分词器/音频编解码器和依赖模型；其他模型检查 ONNX 权重。这是文件检查，不是推理健康检查。不要把存在目录、请求已开始或某个 CLI 输出当成下载完成。
 
+本地默认识别使用 PP-OCRv6，提供 `PP-OCRv6_tiny`、`PP-OCRv6_small`、`PP-OCRv6_medium` 三种规格，默认 `PP-OCRv6_small`。文档解析使用 `PP-OCRv6-structure_tiny`、`PP-OCRv6-structure_small`、`PP-OCRv6-structure_medium`，分别复用同规格文字识别权重，并共用 `SLANet_plus` 与 `PP-DocLayout_plus-L`。首次 OCR 或在本地模型页下载时，会把官方 ONNX 模型保存到 `modelPath/ocr/<模型ID>/`。OCR 下载不需要 UV。
+
 ## 下载、确认状态与删除
 
-先查询目录，再使用实际返回的 `id` 和类型。默认使用 ModelScope，脚本省略 `--source` 等同于 `--source modelscope`；仅在用户指定 Hugging Face 或目录没有 ModelScope 来源时显式传 `--source huggingface`。以下 ID 是目录中的示例，执行前仍需确认：
+先查询目录，再使用实际返回的 `id` 和类型。默认使用 ModelScope，脚本省略 `--source` 等同于 `--source modelscope`；仅在用户指定 Hugging Face 或目录没有 ModelScope 来源时显式传 `--source huggingface`。PP-OCRv6 使用 `--source official`。以下 ID 是目录中的示例，执行前仍需确认：
 
 ```bash
 python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/local_models.py" download \
@@ -33,7 +35,7 @@ python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/local_models.py" download
   --type reranker --model-id bge-reranker-base
 ```
 
-下载需要 UV / uvx。若接口返回缺少 UV，按 [runtime 环境说明](runtime.md) 检查并安装或修复 UV，再下载。下载使用 ModelScope CLI 或 [Hugging Face 的 `hf download`](https://huggingface.co/docs/huggingface_hub/main/en/guides/cli)，不会安装到任意用户传入的目录。
+embedding、reranker、CLIP、TTS、STT 下载需要 UV / uvx。若接口返回缺少 UV，按 [runtime 环境说明](runtime.md) 检查并安装或修复 UV，再下载。下载使用 ModelScope CLI 或 [Hugging Face 的 `hf download`](https://huggingface.co/docs/huggingface_hub/main/en/guides/cli)，不会安装到任意用户传入的目录。PP-OCRv6 直接下载官方 ONNX 包并校验 SHA-256，不需要 UV。
 
 请求等待下载及文件检查完成后返回该模型状态。脚本所有子命令默认不设置 HTTP 超时；正常执行时省略 `--timeout`，也不要额外给下载命令设置执行超时。只有用户明确要求限时等待时才传入 `--timeout 秒数`。断连或显式设置的超时不会取消后台下载，先执行 `list --type ...` 查看状态；`downloading` 时不要重复提交或创建依赖它的知识库。失败或中断会保留下载文件及未完成标记，确认没有活动下载后可重试；`incomplete` 不可作为可用模型。
 

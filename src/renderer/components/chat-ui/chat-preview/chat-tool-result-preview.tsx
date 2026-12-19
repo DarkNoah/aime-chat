@@ -359,6 +359,14 @@ export const ChatToolResultPreview = React.forwardRef<
               )}
             </>
           );
+        case 'Exec':
+          return (
+            part?.input?.code && (
+              <Streamdown className="whitespace-normal break-all">
+                {`\`\`\`javascript\n${part?.input.code}\n\`\`\``}
+              </Streamdown>
+            )
+          );
         case 'WebSearch':
           return (
             <Badge variant="secondary">

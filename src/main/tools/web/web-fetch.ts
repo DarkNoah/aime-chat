@@ -22,6 +22,8 @@ export class WebFetch extends BaseTool<WebFetchParams> {
   static readonly toolName = 'WebFetch';
 
   id: string = 'WebFetch';
+
+  displayDescription = 'url';
   description = `- Fetches content from a specified URL and returns it as markdown
 - Use this tool when you need to retrieve and analyze web content
 

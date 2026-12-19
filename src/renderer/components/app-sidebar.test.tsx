@@ -54,6 +54,11 @@ jest.mock('./project-list', () => () => <div data-testid="projects-list" />);
 jest.mock('./chat-project/chat-project-dialog', () => ({
   ChatProjectDialog: () => <div data-testid="project-dialog" />,
 }));
+jest.mock('./ui/scroll-area', () => ({
+  ScrollArea: ({ children }: React.PropsWithChildren) => (
+    <div data-testid="sidebar-scroll-area">{children}</div>
+  ),
+}));
 
 jest.mock('./ui/sidebar', () => ({
   Sidebar: ({ children }: React.PropsWithChildren) => <aside>{children}</aside>,
@@ -111,7 +116,10 @@ describe('AppSidebar', () => {
       'sidebar.evals',
       'sidebar.knowledge_base',
     ]);
+    expect(screen.getByTestId('threads-list')).toBeInTheDocument();
     expect(screen.getByTestId('projects-list')).toBeInTheDocument();
+    expect(screen.queryByText('common.chat')).not.toBeInTheDocument();
+    expect(screen.queryByText('common.project')).not.toBeInTheDocument();
   });
 
   it('hides the navigation entries turned off by feature flags', () => {

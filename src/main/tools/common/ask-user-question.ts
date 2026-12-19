@@ -59,6 +59,7 @@ export const QuestionItemSchema = z
 export class AskUserQuestion extends BaseTool {
   static readonly toolName = 'AskUserQuestion';
   id: string = 'AskUserQuestion';
+  displayDescription = undefined;
   description = `Use this tool when you need to ask the user questions during execution. This allows you to:
 1. Gather user preferences or requirements
 2. Clarify ambiguous instructions

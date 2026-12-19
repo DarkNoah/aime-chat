@@ -154,6 +154,7 @@ export interface ReadParams extends BaseToolParams {
 export class Read extends BaseTool {
   static readonly toolName = 'Read';
   id: string = 'Read';
+  displayDescription = 'file_path';
   description: string = `Reads a file from the local filesystem. You can access any file directly by using this tool.
 Assume this tool is able to read all files on the machine. If the User provides a path to a file assume that path is valid. It is okay to read a file that does not exist; an error will be returned.
 
@@ -224,7 +225,7 @@ Usage:
   }
 
   public async doRead(inputData: z.infer<typeof this.inputSchema>,
-    context: ToolExecutionContext<z.ZodSchema, any>): Promise<{
+    context: ToolExecutionContext): Promise<{
       content?: string | any;
       isError: boolean;
       systemReminder?: string[];
@@ -489,7 +490,7 @@ Usage:
   // requireApproval: true,
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,
-    context: ToolExecutionContext<z.ZodSchema, any>,
+    context: ToolExecutionContext,
   ) => {
     const output = await this.doRead(inputData, context);
     if (output.isError) {
@@ -532,6 +533,7 @@ export interface ReadBinaryFileParams extends BaseToolParams {
 export class ReadBinaryFile extends BaseTool {
   static readonly toolName = 'ReadBinaryFile';
   id: string = 'ReadBinaryFile';
+  displayDescription = 'file_source';
   description: string = `Reads binary files from the local filesystem. Use this tool specifically for non-text files that cannot be read as plain text.
 
 Supported file types:
@@ -557,7 +559,11 @@ Usage:
         ),
     })
     .strict();
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'The text extracted from the file: document text, OCR text for images and scans, sheet data for spreadsheets, or a transcript for audio. An empty-file reminder when nothing was extracted.',
+    );
 
   configSchema = ToolConfig.ReadBinaryFile.configSchema;
   mode?: ReadBinaryFileParams['mode'];
@@ -581,7 +587,7 @@ Usage:
 
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,
-    context: ToolExecutionContext<z.ZodSchema, any>,
+    context: ToolExecutionContext,
   ) => {
     const { file_source, args } = inputData;
     const { abortSignal } = context
@@ -596,7 +602,6 @@ Usage:
 
 
     const appInfo = await appManager.getInfo();
-    const runtimeInfo = await appManager.getRuntimeInfo();
     let defaultOcr = appInfo?.defaultModel?.ocrModel;
     const systemOcrModel = `${ProviderType.LOCAL}/system`;
 
@@ -604,12 +609,7 @@ Usage:
       !defaultOcr ||
       (defaultOcr === systemOcrModel && !isSystemOcrSupported())
     ) {
-      defaultOcr = isSystemOcrSupported()
-        ? systemOcrModel
-        : `${ProviderType.LOCAL}/rapidocr`;
-      if (runtimeInfo?.paddleOcr?.status === 'installed') {
-        defaultOcr = `${ProviderType.LOCAL}/rapidocr`;
-      }
+      defaultOcr = `${ProviderType.LOCAL}/PP-OCRv6_small`;
     }
 
 

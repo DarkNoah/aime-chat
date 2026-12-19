@@ -13,18 +13,22 @@ import fg from 'fast-glob';
 import { isString } from '@/utils/is';
 import unzipper from 'unzipper';
 import os from 'os';
-import { getSkills } from '@/main/utils/skills';
+import { getWorkspaceSkills } from '@/main/utils/skills';
 import { getDataPath } from '@/main/utils';
 import { Tools } from '@/entities/tools';
 import { readSkillPackageMetadata } from '@/main/utils/skill-metadata';
 
 export interface SkillToolParams extends BaseToolParams {
-  skills: SkillInfo[] | string[];
+  /** Skill ids the agent may launch; omitted means every globally enabled skill. */
+  skills?: string[];
+  /** Whether skills found in the thread workspace may be launched. */
+  workspaceSkills?: boolean;
 }
 
-export class Skill extends BaseTool {
+export class Skill extends BaseTool<SkillToolParams> {
   static readonly toolName = 'Skill';
   id: string = 'Skill';
+  displayDescription = 'skill_id';
   description = `Execute a skill within the main conversation
 
 When users ask you to perform tasks, check if any of the available skills match. Skills provide specialized capabilities and domain knowledge.
@@ -126,43 +130,39 @@ ${_skills
       _skillId = `${ToolType.SKILL}:${skill_id}`;
     }
     const lookupSkillId = Skill.normalizeAimeChatDocsSkillId(_skillId);
+    const candidateIds = [lookupSkillId, `${ToolType.SKILL}:local:${skill_id}`];
+    const allowedSkillIds =
+      this.config?.skills ??
+      (
+        await toolsManager.toolsRepository.find({
+          where: { type: ToolType.SKILL, isActive: true },
+        })
+      ).map((tool) => tool.id);
 
     const workspace = requestContext.get('workspace' as never);
-    let skillInfo;
-    if (
-      workspace &&
-      fs.existsSync(workspace) &&
-      fs.statSync(workspace).isDirectory()
-    ) {
-      const skillsPaths = [path.join(workspace, '.aime-chat', 'skills'), path.join(workspace, 'skills'), path.join(workspace, '.agents', 'skills')];
-      for (const skillsPath of skillsPaths) {
-        if (fs.existsSync(skillsPath) && fs.statSync(skillsPath).isDirectory()) {
-          const skills = await getSkills(skillsPath);
-          for (const skill of skills) {
-            if (skill.id === lookupSkillId || skill.id === `${ToolType.SKILL}:local:${skill_id}`) {
-              skillInfo = skill;
-            }
-          }
-        }
-      }
-    }
+    let skillInfo:
+      | { id: string; path?: string; content?: string; skillmd?: string }
+      | undefined = (await getWorkspaceSkills(workspace)).find(
+      (skill) =>
+        candidateIds.includes(skill.id) &&
+        (this.config?.workspaceSkills !== false ||
+          allowedSkillIds.includes(skill.id)),
+    );
     if (!skillInfo) {
-      skillInfo = await skillManager.getSkill(
-        lookupSkillId as `${ToolType.SKILL}: ${string}`,
-      );
-      if (!skillInfo) {
+      const skillId = candidateIds.find((id) => allowedSkillIds.includes(id));
+      if (skillId) {
         skillInfo = await skillManager.getSkill(
-          `${ToolType.SKILL}:local:${skill_id}` as `${ToolType.SKILL}: ${string}`,
+          skillId as `${ToolType.SKILL}:${string}`,
         );
       }
     }
-    const skillsLoaded = requestContext?.get('skillsLoaded' as never) ?? [];
-    requestContext.set(
-      'skillsLoaded' as never,
-      [...new Set([...skillsLoaded, lookupSkillId])] as never,
-    );
 
     if (skillInfo) {
+      const skillsLoaded = requestContext?.get('skillsLoaded' as never) ?? [];
+      requestContext.set(
+        'skillsLoaded' as never,
+        [...new Set([...skillsLoaded, lookupSkillId])] as never,
+      );
       return `<system-reminder> Launching : \`${skillInfo.id}\`</system-reminder>
 Base directory for this skill: ${skillInfo.path}
 
@@ -203,7 +203,6 @@ export class SkillManager {
           ),
         source: tool.value?.source,
         repo: tool.value?.repo,
-        autoLoad: tool.autoLoad ?? false,
       };
     });
   }
@@ -381,7 +380,6 @@ export class SkillManager {
           repo,
           type: ToolType.SKILL,
           isActive: localSkill.isActive,
-          autoLoad: localSkill.autoLoad ?? false,
         };
       } catch (err) {
         console.error(`Error reading skill file: ${err}`);
@@ -395,7 +393,6 @@ export class SkillManager {
           repo,
           type: ToolType.SKILL,
           isActive: localSkill.isActive,
-          autoLoad: localSkill.autoLoad ?? false,
         };
       }
     }

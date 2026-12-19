@@ -20,6 +20,7 @@ export class MusicGeneration extends BaseTool {
   static readonly toolName = 'MusicGeneration';
 
   id = MusicGeneration.toolName;
+  displayDescription = 'prompt';
 
   description =
     'Generate music from a prompt, optionally with lyrics or as instrumental music, and save the completed audio to a local file. Select a music model in the tool configuration before use. MiniMax can generate lyrics automatically when lyrics are omitted.';

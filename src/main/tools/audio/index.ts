@@ -723,6 +723,7 @@ export interface SpeechToTextParams extends BaseToolParams {
 export class SpeechToText extends BaseTool {
   static readonly toolName = 'SpeechToText';
   id: string = 'SpeechToText';
+  displayDescription = 'source';
   description = `Transcribe audio/video to readable text, structured JSON, SRT, or ASS.
 Supports local paths and HTTP/HTTPS URLs; video audio is extracted automatically.
 Audio: wav, mp3, flac, aac, ogg, oga, m4a, wma, opus. Video: mp4, mkv, avi, mov, flv, wmv, webm.
@@ -1078,6 +1079,7 @@ export interface TextToSpeechParams extends BaseToolParams {
 export class TextToSpeech extends BaseTool {
   static readonly toolName = 'TextToSpeech';
   id: string = 'TextToSpeech';
+  displayDescription = 'text';
   description = `Convert text to a WAV audio file using the configured speech model.
 Supports voice design, voice cloning, and expressive speech when supported by the selected model.
 Read skill:local:audiogen for model-specific prompts, voice controls, and Chinese/English vocal event syntax.
@@ -1267,6 +1269,7 @@ type VoiceItem = {
 export class ListVoices extends BaseTool {
   static readonly toolName = 'ListVoices';
   id: string = 'ListVoices';
+  displayDescription = undefined;
   description = `List available cloned voices from the user data voices directory.
 
 Each voice is stored under userData/voices/<voice-id> and must contain both audio.wav and audio.txt. Incomplete voice folders are skipped.`;

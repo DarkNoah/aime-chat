@@ -4,16 +4,17 @@ import type { ToolExecutionContext } from '@mastra/core/tools' with {
 import z from 'zod';
 import BaseTool, { BaseToolParams } from '../base-tool';
 
-export interface InteractiveHtmlParams extends BaseToolParams { }
+export interface IntelligentUIParams extends BaseToolParams { }
 
 const resumeDataSchema = z
   .record(z.string(), z.unknown())
   .describe('Dynamic JSON object returned by the rendered interaction.');
 
-export class InteractiveHtml extends BaseTool<InteractiveHtmlParams> {
-  static readonly toolName = 'InteractiveHtml';
+export class IntelligentUI extends BaseTool<IntelligentUIParams> {
+  static readonly toolName = 'IntelligentUI';
 
-  id: string = InteractiveHtml.toolName;
+  id: string = IntelligentUI.toolName;
+  displayDescription = 'tips';
 
   description = `Render a custom interactive HTML fragment in the chat and wait for the user to complete it.
 
@@ -72,7 +73,10 @@ Submitting the form serializes named controls and merges them with the JSON obje
         reason: 'Waiting for the user to complete the interactive HTML.',
       } as any);
     }
-    if (context.agent?.resumeData?.approved === false) {
+    if (
+      (context.agent?.resumeData as { approved?: boolean } | undefined)
+        ?.approved === false
+    ) {
       return `User skip this action.`;
     }
 

@@ -18,6 +18,7 @@ import React, {
 import { useTranslation } from 'react-i18next';
 import { ChatInput, ChatInputRef } from './chat-input';
 import { shouldShowManualRetry } from './chat-retry';
+import { isThreadReasoning } from './chat-thinking';
 import { LanguageModelUsage, ToolUIPart, UIMessage } from 'ai';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -41,7 +42,7 @@ import {
   ConversationScrollButton,
 } from '../ai-elements/conversation';
 import {
-  ChevronsUpDown,
+  BrainIcon,
   ClockIcon,
   CopyIcon,
   MessageSquareIcon,
@@ -50,6 +51,12 @@ import {
   XIcon,
 } from 'lucide-react';
 import { Agent } from '@/types/agent';
+import {
+  persistProjectDefaultModel,
+  readLastPersonalChatModel,
+  resolveChatUiModel,
+  writeLastPersonalChatModel,
+} from '@/renderer/lib/chat-default-model';
 import toast from 'react-hot-toast';
 import { useChat as useAiSdkChat } from '@ai-sdk/react';
 import { IpcChatTransport } from '@/renderer/pages/chat/ipc-chat-transport';
@@ -60,11 +67,6 @@ import {
   SourcesContent,
   SourcesTrigger,
 } from '../ai-elements/sources';
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '../ai-elements/reasoning';
 import {
   Message,
   MessageAction,
@@ -85,6 +87,11 @@ import {
   ToolSuspended,
 } from './tool-message';
 import {
+  ToolCallChain,
+  type ToolCallChainItem,
+} from './tool-message/tool-call-chain';
+import { splitChatMessageParts } from './chat-tool-grouping';
+import {
   ChatMessageAttachment,
   ChatMessageAttachments,
 } from './chat-message-attachment';
@@ -93,6 +100,7 @@ import {
   toChatMessageAttachmentPart,
 } from './chat-message-attachment-parser';
 import { Loader } from '../ai-elements/loader';
+import { Shimmer } from '../ai-elements/shimmer';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { cn } from '@/renderer/lib/utils';
 // import { useThread } from '@/renderer/hooks/useChatStore';
@@ -101,11 +109,6 @@ import { useChat } from '@/renderer/hooks/use-chat';
 import { useShallow } from 'zustand/react/shallow';
 import { useThreadStore } from '@/renderer/store/use-thread-store';
 import { eventBus } from '@/renderer/lib/event-bus';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '../ui/collapsible';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { ChatEmpty, TemplateItem } from './chat-empty';
@@ -121,20 +124,15 @@ import {
   ChatReplayButton,
   ChatReplayControls,
   isReplayableMessage,
-  isReplayablePart,
   useChatReplay,
 } from './chat-replay';
 
 type ChatMessageItemProps = {
   message: UIMessage;
   responseDurationMs?: number;
-  isLastMessage: boolean;
-  showAllParts: boolean;
-  expanded: boolean;
   theme: string | undefined;
   threadId?: string;
   interruptedLabel: string;
-  onExpandedChange: (messageId: string, open: boolean) => void;
   onResumeChat: (
     runId: string,
     toolCallId: string,
@@ -244,59 +242,75 @@ const ChatMessageItem = React.memo(
   ({
     message,
     responseDurationMs,
-    isLastMessage,
-    showAllParts,
-    expanded,
     theme,
     threadId,
     interruptedLabel,
-    onExpandedChange,
     onResumeChat,
     onToolMessageClick,
   }: ChatMessageItemProps) => {
-    let canExpandParts = [];
-    let lastParts = [];
-
-    if (showAllParts || message.role === 'user' || isLastMessage) {
-      lastParts = message.parts;
-    } else {
-      for (let i = message.parts.length - 1; i >= 0; i -= 1) {
-        if (isRenderableMessagePart(message.parts[i])) {
-          lastParts = message.parts.slice(i);
-          canExpandParts = message.parts.slice(0, i);
-          break;
-        }
-      }
-    }
-
-    if (
-      !(
-        canExpandParts.find(isRenderableMessagePart) ||
-        lastParts.find(
-          showAllParts ? isReplayablePart : isRenderableMessagePart,
-        )
-      )
-    ) {
+    if (!message.parts.find(isRenderableMessagePart)) {
       return null;
     }
 
-    const renderPart = (part, i) => {
-      if (part.type === 'reasoning' && part.text.trim()) {
-        return (
-          <Reasoning
-            key={`${message.id}-${i}`}
-            className="w-fit"
-            defaultOpen={false}
-            isStreaming={part.state === 'streaming'}
-          >
-            <ReasoningTrigger />
-            <ReasoningContent className="whitespace-pre-wrap">
-              {part.text}
-            </ReasoningContent>
-          </Reasoning>
-        );
+    const getToolChainItem = (part: ToolUIPart): ToolCallChainItem => {
+      let approvalData: ToolApproval | undefined;
+      let suspendedData: ToolSuspended | undefined;
+      let isSuspended = false;
+      const metadata = message?.metadata as any;
+
+      if (part.state === 'input-available') {
+        const pendingToolApproval =
+          metadata?.pendingToolApprovals?.[part.type.substring('tool-'.length)];
+        const suspendedTool =
+          metadata?.suspendedTools?.[part.type.substring('tool-'.length)];
+
+        approvalData = message.parts.find(
+          (p) =>
+            p.type === 'data-tool-call-approval' &&
+            p.data.toolCallId === part?.toolCallId,
+        )?.data;
+        if (
+          !approvalData &&
+          pendingToolApproval &&
+          pendingToolApproval.toolCallId === part?.toolCallId
+        ) {
+          approvalData = pendingToolApproval;
+        }
+
+        suspendedData = message.parts.find(
+          (p: any) =>
+            p.type === 'data-tool-call-suspended' &&
+            p.data?.toolCallId === part?.toolCallId,
+        )?.data;
+
+        if (
+          !suspendedData &&
+          suspendedTool &&
+          suspendedTool.toolCallId === part?.toolCallId
+        ) {
+          suspendedData = suspendedTool;
+        }
+
+        if (approvalData) {
+          approvalData.type = 'approval';
+          isSuspended = true;
+        }
+
+        if (suspendedData) {
+          isSuspended = true;
+        }
       }
 
+      return {
+        type: 'tool',
+        part,
+        approvalData,
+        suspendedData,
+        isSuspended,
+      };
+    };
+
+    const renderPart = (part, i) => {
       if (
         part.type === 'text' &&
         part.text.trim() &&
@@ -422,89 +436,44 @@ const ChatMessageItem = React.memo(
       }
 
       if (part.type.startsWith('tool-')) {
-        const _part = part as ToolUIPart;
-        let approvalData: ToolApproval | undefined;
-        let suspendedData: ToolSuspended | undefined;
-        let isSuspended = false;
-        const metadata = message?.metadata as any;
-
-        if (_part.state === 'input-available') {
-          const pendingToolApproval =
-            metadata?.pendingToolApprovals?.[
-            _part.type.substring('tool-'.length)
-            ];
-          const suspendedTool =
-            metadata?.suspendedTools?.[_part.type.substring('tool-'.length)];
-
-          approvalData = message.parts.find(
-            (p) =>
-              p.type === 'data-tool-call-approval' &&
-              p.data.toolCallId === _part?.toolCallId,
-          )?.data;
-          if (
-            !approvalData &&
-            pendingToolApproval &&
-            pendingToolApproval.toolCallId === _part?.toolCallId
-          ) {
-            approvalData = pendingToolApproval;
-          }
-
-          suspendedData = message.parts.find(
-            (p: any) =>
-              p.type === 'data-tool-call-suspended' &&
-              p.data?.toolCallId === _part?.toolCallId,
-          )?.data;
-
-
-          if (
-            !suspendedData &&
-            suspendedTool &&
-            suspendedTool.toolCallId === _part?.toolCallId
-          ) {
-            suspendedData = suspendedTool;
-          }
-
-          if (approvalData) {
-            approvalData.type = 'approval';
-            isSuspended = true;
-          }
-
-          if (suspendedData) {
-            isSuspended = true;
-          }
-        }
-
+        const item = getToolChainItem(part as ToolUIPart);
         return (
           <div className="flex flex-col" key={`${message.id}-${i}`}>
             <ToolMessage
-              part={_part}
+              part={item.part}
               threadId={threadId}
-              isSuspended={isSuspended}
+              isSuspended={item.isSuspended}
               onResume={(value) => {
-                if (suspendedData?.runId) {
-                  console.log(suspendedData)
+                if (item.suspendedData?.runId) {
                   onResumeChat(
-                    suspendedData.runId,
-                    _part?.toolCallId,
+                    item.suspendedData.runId,
+                    item.part?.toolCallId,
                     undefined,
                     value,
                   );
                 }
               }}
-              suspendedData={suspendedData}
+              suspendedData={item.suspendedData}
               onClick={() => {
-                onToolMessageClick?.(_part);
+                onToolMessageClick?.(item.part);
               }}
             ></ToolMessage>
-
-            {approvalData && (
+            {item.approvalData && (
               <ToolMessageApproval
-                approval={approvalData}
+                approval={item.approvalData}
                 onReject={() => {
-                  onResumeChat(approvalData.runId, _part?.toolCallId, false);
+                  onResumeChat(
+                    item.approvalData!.runId,
+                    item.part?.toolCallId,
+                    false,
+                  );
                 }}
                 onAccept={() => {
-                  onResumeChat(approvalData.runId, _part?.toolCallId, true);
+                  onResumeChat(
+                    item.approvalData!.runId,
+                    item.part?.toolCallId,
+                    true,
+                  );
                 }}
               />
             )}
@@ -515,39 +484,32 @@ const ChatMessageItem = React.memo(
       return null;
     };
 
-    const expandablePartCount = canExpandParts.filter(
-      isRenderableMessagePart,
-    ).length;
+    const renderParts = (parts: typeof message.parts) => {
+      return splitChatMessageParts(parts).map((item) => {
+        if (item.type === 'chain') {
+          return (
+            <ToolCallChain
+              key={`${message.id}-chain-${item.start}`}
+              items={item.parts.map((part) =>
+                getToolChainItem(part as ToolUIPart),
+              )}
+              threadId={threadId}
+              onResumeChat={onResumeChat}
+              onToolMessageClick={onToolMessageClick}
+            />
+          );
+        }
+        return renderPart(item.part, item.index);
+      });
+    };
 
     return (
-      <Collapsible
-        open={expanded}
-        onOpenChange={(open) => onExpandedChange(message.id, open)}
-        className="flex flex-col gap-2 mt-2"
-      >
-        {message.role === 'assistant' && expandablePartCount > 0 && (
-          <div className="flex items-center gap-4">
-            <CollapsibleTrigger asChild>
-              <Button
-                variant="outline"
-                className="flex flex-row gap-2 items-center"
-              >
-                <span className="text-sm font-semibold">{`${expanded ? 'Hide' : 'Show'} more details ${expandablePartCount} msg.`}</span>
-                <ChevronsUpDown />
-              </Button>
-            </CollapsibleTrigger>
-          </div>
-        )}
-
-        <CollapsibleContent className="flex flex-col gap-2">
-          {!(message.metadata as any)?.compressed &&
-            canExpandParts?.map((part, i) => renderPart(part, i))}
-        </CollapsibleContent>
-        {lastParts.map((part, i) => renderPart(part, i))}
+      <div className="flex flex-col gap-2 mt-2">
+        {renderParts(message.parts)}
         <ChatMessageAttachments
           className={`mb-2 ${message.role === 'user' ? 'ml-auto' : 'ml-0'}`}
         >
-          {lastParts
+          {message.parts
             ?.filter((p) => p.type === 'file')
             .map((part, i) => {
               return (
@@ -563,21 +525,17 @@ const ChatMessageItem = React.memo(
             </small>
           </MessageActions>
         )}
-      </Collapsible>
+      </div>
     );
   },
   (prev, next) =>
     prev.message === next.message &&
     prev.responseDurationMs === next.responseDurationMs &&
-    prev.isLastMessage === next.isLastMessage &&
-    prev.showAllParts === next.showAllParts &&
-    prev.expanded === next.expanded &&
     prev.theme === next.theme &&
     prev.threadId === next.threadId &&
     prev.interruptedLabel === next.interruptedLabel &&
     prev.onToolMessageClick === next.onToolMessageClick &&
-    prev.onResumeChat === next.onResumeChat &&
-    prev.onExpandedChange === next.onExpandedChange,
+    prev.onResumeChat === next.onResumeChat,
 );
 
 ChatMessageItem.displayName = 'ChatMessageItem';
@@ -644,11 +602,11 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
     const [runId, setRunId] = useState<string | undefined>();
     const [usage, setUsage] = useState<
       | {
-        usage: LanguageModelUsage;
-        model: string;
-        modelId?: string;
-        maxTokens: number;
-      }
+          usage: LanguageModelUsage;
+          model: string;
+          modelId?: string;
+          maxTokens: number;
+        }
       | undefined
     >();
     const [agent, setAgent] = useState<Agent | undefined>();
@@ -657,7 +615,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
     const [requireToolApproval, setRequireToolApproval] = useState(false);
     const [suggestions, setSuggestions] = useState<string[] | undefined>();
     const [historyMessages, setHistoryMessages] = useState<UIMessage[]>([]);
-    const [expandedMessages, setExpandedMessages] = useState<string[]>([]);
     const [pendingSubmits, setPendingSubmits] = useState<PendingChatSubmit[]>(
       [],
     );
@@ -684,6 +641,8 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       loadHistory: loadReplayHistory,
     });
     const { exit: exitReplay, start: startReplay } = replay;
+    const isReasoning =
+      !replay.isActive && isThreadReasoning(liveMessages, threadState?.status);
     const displayedMessages = useMemo(
       () =>
         replay.isActive
@@ -695,15 +654,18 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       liveMessages.some(isReplayableMessage) ||
       (threadState?.historyMessagesCount ?? 0) > 0;
 
-    const handleStartReplay = useCallback(async (intervalMs: number) => {
-      try {
-        const result = await startReplay(intervalMs);
-        if (result === 'empty') toast.error(t('chat.replay_empty'));
-      } catch (err) {
-        console.error(err);
-        toast.error(t('chat.replay_load_failed'));
-      }
-    }, [startReplay, t]);
+    const handleStartReplay = useCallback(
+      async (intervalMs: number) => {
+        try {
+          const result = await startReplay(intervalMs);
+          if (result === 'empty') toast.error(t('chat.replay_empty'));
+        } catch (err) {
+          console.error(err);
+          toast.error(t('chat.replay_load_failed'));
+        }
+      },
+      [startReplay, t],
+    );
 
     useImperativeHandle(ref, () => ({
       sendMessage: (
@@ -712,16 +674,13 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       ) => {
         const inputMessage = message
           ? {
-            text: message.text || 'Sent with attachments',
-            files: message.files,
-          }
+              text: message.text || 'Sent with attachments',
+              files: message.files,
+            }
           : undefined;
         const body = {
           model: options?.model,
           webSearch: options?.webSearch,
-          tools: options?.tools,
-          disabledAutoSkills: options?.disabledAutoSkills,
-          subAgents: options?.subAgents,
           think: options?.think,
           requireToolApproval: options?.requireToolApproval,
           runId,
@@ -758,21 +717,12 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
           threadId,
           approved,
           resumeData,
-          tools: chatInputRef.current?.getTools(),
-          disabledAutoSkills: chatInputRef.current?.getDisabledAutoSkills(),
           toolCallId,
           requireToolApproval,
         };
         sendMessage(threadId, undefined, options);
       },
-      [
-        agentId,
-        modelId,
-        projectId,
-        requireToolApproval,
-        sendMessage,
-        threadId,
-      ],
+      [agentId, modelId, projectId, requireToolApproval, sendMessage, threadId],
     );
 
     const handleRetry = useCallback(() => {
@@ -784,8 +734,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
         model: modelId,
         projectId,
         threadId,
-        tools: chatInputRef.current?.getTools(),
-        disabledAutoSkills: chatInputRef.current?.getDisabledAutoSkills(),
         requireToolApproval,
       });
     }, [
@@ -803,19 +751,8 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
 
     const handleAgentChange = async (_agent: Agent) => {
       console.log('AgentChange', _agent);
-      const tools = _agent?.tools || [];
-      tools.push(...(threadState?.metadata?.tools || []));
-      chatInputRef.current?.setTools([...new Set(tools)]);
       setAgentId(_agent?.id);
       setAgent(_agent);
-      if (_agent?.defaultModelId && !threadState?.metadata?.model) {
-        setModelId(_agent?.defaultModelId);
-      }
-      if (_agent?.subAgents) {
-        chatInputRef.current?.setSubAgents(_agent?.subAgents || []);
-      } else {
-        chatInputRef.current?.setSubAgents([]);
-      }
       setSuggestions(_agent?.suggestions || []);
 
       if (threadId && threadState) {
@@ -826,7 +763,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
             metadata: {
               ...threadState?.metadata,
               agentId: _agent?.id,
-              tools,
             },
           });
         }
@@ -850,6 +786,17 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
     const handleModelChanged = async (_modelId: string) => {
       console.log('AgentChange', _modelId);
       setModelId(_modelId);
+      if (projectId) {
+        if (!(threadId && threadState)) {
+          try {
+            await persistProjectDefaultModel(projectId, _modelId);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+      } else {
+        writeLastPersonalChatModel(_modelId);
+      }
       if (threadId && threadState) {
         await window.electron.mastra.updateThread(threadId, {
           title: threadState?.title,
@@ -996,9 +943,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
         webSearch?: boolean;
         think?: boolean;
         goal?: GoalConfig;
-        tools?: string[];
-        disabledAutoSkills?: string[];
-        subAgents?: string[];
         requireToolApproval?: boolean;
       },
     ) => {
@@ -1031,9 +975,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       const body: ChatSubmitOptions = {
         model: options?.model,
         webSearch: options?.webSearch,
-        tools: options?.tools,
-        disabledAutoSkills: options?.disabledAutoSkills,
-        subAgents: options?.subAgents,
         think: options?.think,
         goal: options?.goal,
         requireToolApproval: options?.requireToolApproval,
@@ -1080,8 +1021,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       setRetrying(undefined);
       // setThread(undefined);
       setAgentId(undefined);
-      chatInputRef.current?.setTools([]);
-      chatInputRef.current?.setSubAgents([]);
       chatInputRef.current?.setThink(true);
       chatInputRef.current?.setGoal({
         enable: false,
@@ -1110,72 +1049,92 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       setFetching(true);
       resetChat();
       if (threadId) {
+        let cancelled = false;
+        const isAbortError = (error: unknown) =>
+          error instanceof Error && error.name === 'AbortError';
         const getThread = async () => {
-          // unregisterThread(threadId);
-          const _thread = await ensureThread(threadId);
-          // const _thread = await getThreadFn(threadId);
-          console.log('getThread', _thread);
-          onThreadChanged?.(_thread);
+          try {
+            // unregisterThread(threadId);
+            const _thread = await ensureThread(threadId);
+            if (cancelled) return;
+            // const _thread = await getThreadFn(threadId);
+            console.log('getThread', _thread);
+            onThreadChanged?.(_thread);
 
-          setModelId(
-            (_thread?.metadata?.model as string) ??
-            appInfo?.defaultModel?.model,
-          );
-          setUsage(
-            _thread?.metadata as {
-              usage: LanguageModelUsage;
-              model: string;
-              modelId?: string;
-              maxTokens: number;
-            },
-          );
-          chatInputRef.current?.setGoal(
-            (_thread?.metadata?.goal as GoalConfig) ?? {
-              enable: false,
-              objective: '',
-              status: null,
-            },
-          );
-          let _agent: Agent | undefined;
-          if (_thread?.metadata?.agentId) {
-            try {
-              _agent = await window.electron.agents.getAgent(
-                _thread?.metadata?.agentId as string,
-              );
-            } catch (err) {
-              console.error(err);
+            let projectDefaultModelId: string | undefined;
+            if (projectId) {
+              try {
+                const project =
+                  await window.electron.projects.getProject(projectId);
+                projectDefaultModelId = project?.defaultModelId;
+              } catch (err) {
+                console.error(err);
+              }
             }
-          }
-
-          if (!_thread?.metadata?.tools) {
-            chatInputRef.current?.setTools((_agent?.tools as string[]) ?? []);
-          }
-          chatInputRef.current?.setDisabledAutoSkills(
-            (_thread?.metadata?.disabledAutoSkills as string[]) ?? [],
-          );
-          if (!_thread?.metadata?.subAgents) {
-            chatInputRef.current?.setSubAgents(
-              (_agent?.subAgents as string[]) ?? [],
+            if (cancelled) return;
+            const nextModelId = resolveChatUiModel({
+              threadModelId: projectId
+                ? (_thread?.metadata?.model as string)
+                : undefined,
+              projectId,
+              projectDefaultModelId,
+              lastPersonalModelId: readLastPersonalChatModel(),
+              systemDefaultModelId: appInfo?.defaultModel?.model,
+            });
+            setModelId(nextModelId);
+            if (
+              !projectId &&
+              threadId &&
+              nextModelId &&
+              _thread?.metadata?.model !== nextModelId
+            ) {
+              await window.electron.mastra.updateThread(threadId, {
+                title: _thread?.title,
+                metadata: {
+                  ..._thread?.metadata,
+                  model: nextModelId,
+                },
+              });
+            }
+            if (cancelled) return;
+            setUsage(
+              _thread?.metadata as {
+                usage: LanguageModelUsage;
+                model: string;
+                modelId?: string;
+                maxTokens: number;
+              },
             );
+            chatInputRef.current?.setGoal(
+              (_thread?.metadata?.goal as GoalConfig) ?? {
+                enable: false,
+                objective: '',
+                status: null,
+              },
+            );
+            chatInputRef.current?.setThink(
+              (_thread?.metadata?.think as boolean) ?? true,
+            );
+            setRequireToolApproval(
+              (_thread?.metadata?.requireToolApproval as boolean) ?? false,
+            );
+            setAgentId(_thread?.metadata?.agentId as string);
+            chatInputRef.current?.setGoal(
+              (_thread?.metadata?.goal as GoalConfig) ?? {
+                enable: false,
+                objective: '',
+                status: null,
+              },
+            );
+          } catch (error) {
+            // Switching away unregisters the thread and aborts in-flight loads.
+            if (cancelled || isAbortError(error)) return;
+            console.error(error);
           }
-          chatInputRef.current?.setThink(
-            (_thread?.metadata?.think as boolean) ?? true,
-          );
-          setRequireToolApproval(
-            (_thread?.metadata?.requireToolApproval as boolean) ?? false,
-          );
-          setAgentId(_thread?.metadata?.agentId as string);
-          chatInputRef.current?.setGoal(
-            (_thread?.metadata?.goal as GoalConfig) ?? {
-              enable: false,
-              objective: '',
-              status: null,
-            },
-          );
         };
         getThread().finally(() => {
-          setFetching(false);
-        })
+          if (!cancelled) setFetching(false);
+        });
 
         eventBus.on(`chat:onData:${threadId}`, (event: any) => {
           if (event.type === 'data-compress-start') {
@@ -1226,6 +1185,7 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
         );
 
         return () => {
+          cancelled = true;
           unregisterThread(threadId, true);
           eventBus.off(`chat:onData:${threadId}`);
           eventBus.off(`chat:onFinish:${threadId}`);
@@ -1235,33 +1195,45 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
           );
         };
       } else {
-        setModelId(appInfo?.defaultModel?.model);
-        setAgentId(appInfo?.defaultAgent);
-        window.electron.agents
-          .getAgent(appInfo?.defaultAgent)
-          .then((_agent) => {
-            chatInputRef.current?.setTools(_agent?.tools ?? []);
-            chatInputRef.current?.setDisabledAutoSkills([]);
-            chatInputRef.current?.setSubAgents(_agent?.subAgents ?? []);
-            return null;
-          })
-          .catch((err) => { });
-        chatInputRef.current?.setThink(true);
+        let cancelled = false;
+        const loadDefaultChatModel = async () => {
+          let projectDefaultModelId: string | undefined;
+          if (projectId) {
+            try {
+              const project =
+                await window.electron.projects.getProject(projectId);
+              projectDefaultModelId = project?.defaultModelId;
+            } catch (err) {
+              console.error(err);
+            }
+          }
+          if (cancelled) return;
+          setModelId(
+            resolveChatUiModel({
+              projectId,
+              projectDefaultModelId,
+              lastPersonalModelId: readLastPersonalChatModel(),
+              systemDefaultModelId: appInfo?.defaultModel?.model,
+            }),
+          );
+          setAgentId(appInfo?.defaultAgent);
+          chatInputRef.current?.setThink(true);
+        };
+        loadDefaultChatModel().finally(() => {
+          if (!cancelled) setFetching(false);
+        });
+        return () => {
+          cancelled = true;
+        };
       }
       setFetching(false);
-      return () => { };
-    }, [threadId]);
-
-    useEffect(() => {
-      if (threadState?.metadata?.tools) {
-        chatInputRef.current?.setTools(
-          threadState?.metadata?.tools as string[],
-        );
-      }
-      chatInputRef.current?.setDisabledAutoSkills(
-        (threadState?.metadata?.disabledAutoSkills as string[]) ?? [],
-      );
-    }, [threadState]);
+      return () => {};
+    }, [
+      threadId,
+      projectId,
+      appInfo?.defaultModel?.model,
+      appInfo?.defaultAgent,
+    ]);
 
     const handleShowHistory = async () => {
       const data = await window.electron.mastra.getThreadMessages({
@@ -1275,29 +1247,11 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       console.log(data);
     };
 
-    const handleExpandedMessages = useCallback(
-      (messageId: string, open: boolean) => {
-        setExpandedMessages((prev) => {
-          if (open) {
-            return [...prev, messageId];
-          } else {
-            return prev.filter((id) => id !== messageId);
-          }
-        });
-      },
-      [],
-    );
-
     const handleTemplateClick = async (item: TemplateItem) => {
       console.log(item);
       if (item.prompt) {
         chatInputRef.current?.setInput(item.prompt);
       }
-      chatInputRef.current?.setTools([]);
-      chatInputRef.current?.setSubAgents([]);
-
-      let tools = [];
-      let subAgents = [];
 
       if (item.agent) {
         try {
@@ -1306,24 +1260,11 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
 
           if (!_agent.isHidden && _agent.isActive) {
             await handleAgentChange(_agent);
-            tools.push(...(_agent.tools as string[]));
-            subAgents.push(...(_agent.subAgents as string[]));
           }
         } catch {
           console.error(`Agent ${item.agent} not found`);
         }
       }
-      if (item?.tools && item.tools.length > 0) {
-        tools.push(...item.tools);
-      }
-      if (item?.subAgents && item.subAgents.length > 0) {
-        subAgents.push(...item.subAgents);
-      }
-      tools = [...new Set(tools)];
-      chatInputRef.current?.setTools(tools);
-      subAgents = [...new Set(subAgents)];
-      chatInputRef.current?.setSubAgents(subAgents);
-
     };
 
     const content = (
@@ -1403,13 +1344,9 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
                       key={message.id}
                       message={message}
                       responseDurationMs={responseDurationMs}
-                      isLastMessage={index === displayedMessages.length - 1}
-                      showAllParts={replay.isActive}
-                      expanded={expandedMessages.includes(message.id)}
                       theme={theme}
                       threadId={threadId}
                       interruptedLabel={t('common.request_interrupted_by_user')}
-                      onExpandedChange={handleExpandedMessages}
                       onResumeChat={handleResumeChat}
                       onToolMessageClick={onToolMessageClick}
                     />
@@ -1420,6 +1357,19 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
 
             {threadState?.status === 'submitted' && (
               <Loader className="animate-spin" />
+            )}
+            {isReasoning && (
+              <Message from="assistant" className="mt-2">
+                <MessageContent>
+                  <div
+                    className="flex items-center gap-2 text-sm text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    <BrainIcon className="size-4" />
+                    <Shimmer duration={1}>{t('chat.thinking')}</Shimmer>
+                  </div>
+                </MessageContent>
+              </Message>
             )}
             {compressing && threadState?.status === 'streaming' && (
               <div className="flex flex-row gap-2 items-center">
@@ -1615,8 +1565,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
             onClearMessages={handleClearMessages}
             showModelSelect
             // showWebSearch
-            showToolSelector
-            showAgentSelector
             showGoal
             showThink
             model={modelId}

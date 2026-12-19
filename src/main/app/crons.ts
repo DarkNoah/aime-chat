@@ -133,7 +133,7 @@ class CronsManager extends BaseManager {
       );
       await this.repository.save(cronEntity);
 
-      const { model, agentId, tools, subAgents } = cronEntity.submitOptions || {};
+      const { model, agentId, subAgents } = cronEntity.submitOptions || {};
       const thread = await resolveCronRunThread(
         mastraManager,
         cronEntity,
@@ -166,7 +166,6 @@ class CronsManager extends BaseManager {
           },
         ],
         requireToolApproval: false,
-        tools,
         subAgents,
         model,
         agentId,

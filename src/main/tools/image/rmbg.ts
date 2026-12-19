@@ -27,6 +27,7 @@ export interface RemoveBackgroundParams extends BaseToolParams {
 export class RemoveBackground extends BaseTool {
   static readonly toolName = 'RemoveBackground';
   id: string = 'RemoveBackground';
+  displayDescription = 'file_path_or_url';
   description = 'remove background from image, output is a png image file';
   inputSchema = z.object({
     file_path_or_url: z.string().describe('The url or path to the image file'),

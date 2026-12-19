@@ -12,26 +12,26 @@ import { Lightbulb } from 'lucide-react';
 import { cn } from '@/renderer/lib/utils';
 import { Card } from '../../ui/card';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert';
-import { subscribeToInteractiveHtmlMessages } from './interactive-html-message-bridge';
+import { subscribeToIntelligentUIMessages } from './intelligent-ui-message-bridge';
 
-export const INTERACTIVE_HTML_MESSAGE_SOURCE = 'aime-chat:interactive-html';
-export const INTERACTIVE_HTML_RESUME_MESSAGE = 'resume';
-export const INTERACTIVE_HTML_RESIZE_MESSAGE = 'resize';
-export const INTERACTIVE_HTML_ERROR_MESSAGE = 'error';
+export const INTELLIGENT_UI_MESSAGE_SOURCE = 'aime-chat:intelligent-ui';
+export const INTELLIGENT_UI_RESUME_MESSAGE = 'resume';
+export const INTELLIGENT_UI_RESIZE_MESSAGE = 'resize';
+export const INTELLIGENT_UI_ERROR_MESSAGE = 'error';
 
 const MIN_FRAME_HEIGHT = 80;
 const MAX_FRAME_HEIGHT = 720;
 const DEFAULT_FRAME_HEIGHT = 160;
 
-const INTERACTIVE_HTML_BOOTSTRAP = `(() => {
-  const source = '${INTERACTIVE_HTML_MESSAGE_SOURCE}';
+const INTELLIGENT_UI_BOOTSTRAP = `(() => {
+  const source = '${INTELLIGENT_UI_MESSAGE_SOURCE}';
   const send = (type, payload = {}) => {
     window.parent.postMessage({ source, type, ...payload }, '*');
   };
 
   const reportError = (error) => {
     const message = error instanceof Error ? error.message : String(error);
-    send('${INTERACTIVE_HTML_ERROR_MESSAGE}', { message });
+    send('${INTELLIGENT_UI_ERROR_MESSAGE}', { message });
   };
 
   const appendValue = (result, key, value) => {
@@ -70,7 +70,7 @@ const INTERACTIVE_HTML_BOOTSTRAP = `(() => {
       reportError('resumeData must be an object.');
       return;
     }
-    send('${INTERACTIVE_HTML_RESUME_MESSAGE}', { resumeData });
+    send('${INTELLIGENT_UI_RESUME_MESSAGE}', { resumeData });
   };
 
   Object.defineProperty(window, 'aimeChat', {
@@ -116,10 +116,10 @@ const INTERACTIVE_HTML_BOOTSTRAP = `(() => {
       document.body?.scrollHeight || 0,
       document.documentElement?.scrollHeight || 0,
     );
-    send('${INTERACTIVE_HTML_RESIZE_MESSAGE}', { height });
+    send('${INTELLIGENT_UI_RESIZE_MESSAGE}', { height });
   };
 
-  window.addEventListener('error', (event) => reportError(event.message || 'Interactive HTML error.'));
+  window.addEventListener('error', (event) => reportError(event.message || 'IntelligentUI error.'));
   window.addEventListener('unhandledrejection', (event) => reportError(event.reason));
   window.addEventListener('DOMContentLoaded', reportHeight);
   window.addEventListener('load', reportHeight);
@@ -128,7 +128,7 @@ const INTERACTIVE_HTML_BOOTSTRAP = `(() => {
   }
 })();`;
 
-export const buildInteractiveHtmlDocument = (html: string) => `<!doctype html>
+export const buildIntelligentUIDocument = (html: string) => `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
@@ -141,7 +141,7 @@ export const buildInteractiveHtmlDocument = (html: string) => `<!doctype html>
       body { padding: 12px; color: CanvasText; overflow-wrap: anywhere; }
       button, input, select, textarea { font: inherit; }
     </style>
-    <script>${INTERACTIVE_HTML_BOOTSTRAP}</script>
+    <script>${INTELLIGENT_UI_BOOTSTRAP}</script>
   </head>
   <body>${html}</body>
 </html>`;
@@ -161,7 +161,7 @@ const normalizeResumeData = (
   }
 };
 
-export type InteractiveHtmlMessageProps = Omit<
+export type IntelligentUIMessageProps = Omit<
   ComponentProps<typeof Card>,
   'part'
 > & {
@@ -170,13 +170,13 @@ export type InteractiveHtmlMessageProps = Omit<
   onResume?: (resumeData: Record<string, unknown>) => void;
 };
 
-export const InteractiveHtmlMessage = ({
+export const IntelligentUIMessage = ({
   className,
   part,
   suspendedData,
   onResume,
   ...rest
-}: InteractiveHtmlMessageProps) => {
+}: IntelligentUIMessageProps) => {
   const { t } = useTranslation();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const onResumeRef = useRef(onResume);
@@ -189,7 +189,7 @@ export const InteractiveHtmlMessage = ({
   const input = isRecord(part.input) ? part.input : undefined;
   const html = typeof input?.html === 'string' ? input.html : '';
   const tips = typeof input?.tips === 'string' ? input.tips.trim() : '';
-  const srcDoc = useMemo(() => buildInteractiveHtmlDocument(html), [html]);
+  const srcDoc = useMemo(() => buildIntelligentUIDocument(html), [html]);
   const canResume =
     part.state === 'input-available' &&
     Boolean(suspendedData?.runId) &&
@@ -208,10 +208,10 @@ export const InteractiveHtmlMessage = ({
     ) {
       return;
     }
-    if (event.data.source !== INTERACTIVE_HTML_MESSAGE_SOURCE) return;
+    if (event.data.source !== INTELLIGENT_UI_MESSAGE_SOURCE) return;
 
     if (
-      event.data.type === INTERACTIVE_HTML_RESIZE_MESSAGE &&
+      event.data.type === INTELLIGENT_UI_RESIZE_MESSAGE &&
       typeof event.data.height === 'number' &&
       Number.isFinite(event.data.height)
     ) {
@@ -224,7 +224,7 @@ export const InteractiveHtmlMessage = ({
       return;
     }
 
-    if (event.data.type === INTERACTIVE_HTML_ERROR_MESSAGE) {
+    if (event.data.type === INTELLIGENT_UI_ERROR_MESSAGE) {
       setError({
         message:
           typeof event.data.message === 'string'
@@ -235,7 +235,7 @@ export const InteractiveHtmlMessage = ({
     }
 
     if (
-      event.data.type !== INTERACTIVE_HTML_RESUME_MESSAGE ||
+      event.data.type !== INTELLIGENT_UI_RESUME_MESSAGE ||
       !canResumeRef.current ||
       hasResumedRef.current
     ) {
@@ -255,7 +255,7 @@ export const InteractiveHtmlMessage = ({
   }, []);
 
   useEffect(
-    () => subscribeToInteractiveHtmlMessages(handleMessage),
+    () => subscribeToIntelligentUIMessages(handleMessage),
     [handleMessage],
   );
 
@@ -272,7 +272,7 @@ export const InteractiveHtmlMessage = ({
       {tips && (
         <Alert className="rounded-none border-x-0 border-t-0 bg-amber-500/5 text-amber-950 dark:text-amber-100">
           <Lightbulb />
-          <AlertTitle>{t('tools.interactive_html_tips')}</AlertTitle>
+          <AlertTitle>{t('tools.intelligent_ui_tips')}</AlertTitle>
           <AlertDescription className="whitespace-pre-wrap text-current/80">
             {tips}
           </AlertDescription>
@@ -280,7 +280,7 @@ export const InteractiveHtmlMessage = ({
       )}
       <iframe
         ref={iframeRef}
-        title={t('tools.interactive_html_title')}
+        title={t('tools.intelligent_ui_title')}
         srcDoc={srcDoc}
         sandbox="allow-scripts"
         className={cn(
@@ -291,14 +291,14 @@ export const InteractiveHtmlMessage = ({
       />
       {(submitted || part.state === 'output-available') && (
         <div className="border-t px-3 py-2 text-xs text-muted-foreground">
-          {t('tools.interactive_html_submitted')}
+          {t('tools.intelligent_ui_submitted')}
         </div>
       )}
       {error && (
         <div className="border-t border-destructive/30 px-3 py-2 text-xs text-destructive">
-          {t('tools.interactive_html_error', {
+          {t('tools.intelligent_ui_error', {
             error:
-              error.message || t('tools.interactive_html_invalid_resume_data'),
+              error.message || t('tools.intelligent_ui_invalid_resume_data'),
           })}
         </div>
       )}

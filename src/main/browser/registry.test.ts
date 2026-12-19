@@ -3,19 +3,19 @@ import { BrowserRegistry } from './registry';
 describe('thread browser ownership', () => {
   it('keeps tab ownership, viewing and automation selection separate', () => {
     const registry = new BrowserRegistry<string>();
-    const a1 = registry.add('A', 'target-a1', 'A first');
-    const a2 = registry.add('A', 'target-a2', 'A second');
-    registry.add('B', 'target-b1', 'B first');
+    const a1 = registry.add('A', () => 'A first');
+    const a2 = registry.add('A', () => 'A second');
+    registry.add('B', () => 'B first');
     registry.select('A', a2.id);
     expect(registry.get('A').value).toBe('A first');
     expect(registry.get('B').value).toBe('B first');
     expect(() => registry.get('B', a2.id)).toThrow(/does not belong/);
     registry.select('A', a2.id, true);
-    expect(registry.get('A').targetId).toBe('target-a2');
+    expect(registry.get('A').value).toBe('A second');
     registry.remove('A', a2.id);
     expect(registry.thread('A').selectedTabId).toBe(a1.id);
     expect(() => registry.get('A')).toThrow(/closed/);
-    expect(registry.add('A', 'target-a3', 'A third').id).toBe('t3');
+    expect(registry.add('A', (id) => `A third ${id}`).value).toBe('A third t3');
   });
 
   it('serializes one thread while another thread continues independently', async () => {

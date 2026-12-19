@@ -109,6 +109,13 @@ import {
   replaceImagesForCompression,
 } from '../utils/message-image-filter';
 import { startNextStep, type NextStepResume } from './next-step';
+import {
+  findToolCallDetailInMessages,
+  getCachedToolCallDetail,
+  slimUiMessageChunk,
+  slimUiMessages,
+  type ToolCallDetail,
+} from '../utils/slim-ui-messages';
 import { MastraThreadsUsage } from '@/entities/mastra-threads-usage';
 import { Repository } from 'typeorm';
 import { dbManager } from '../db';
@@ -123,7 +130,7 @@ import { TodoWrite } from '../tools/common/todo-write';
 import { TaskCreate, TaskList } from '../tools/common/task';
 import { MemoryWrite } from '../tools/memory/memory';
 import { formatCodeWithLineNumbers } from '../utils/format';
-import { getSkills } from '../utils/skills';
+import { getWorkspaceSkills } from '../utils/skills';
 
 import { WorkflowRunStatus } from '@mastra/core/workflows';
 import { MessageListInput } from '@mastra/core/agent/message-list';
@@ -419,7 +426,7 @@ class MastraManager extends BaseManager {
     const { apiServer } = await appManager.getInfo();
     if (apiServer?.enabled) {
       // 启动阶段：端口被占用等错误只提示，不应阻断整个应用启动
-      await this.start(apiServer.port).catch(() => { });
+      await this.start(apiServer.port).catch(() => {});
     }
   }
 
@@ -555,7 +562,7 @@ class MastraManager extends BaseManager {
 
     return {
       ...thread,
-      messages: toAISdkV5Messages(messages.messages),
+      messages: slimUiMessages(toAISdkV5Messages(messages.messages), id),
       historyMessagesCount: historyMessages?.total ?? 0,
       // mastraDBMessages: messages.messages,
       status: this.threadChats.find((x) => x.id == id) ? 'streaming' : 'ready',
@@ -568,6 +575,7 @@ class MastraManager extends BaseManager {
     resourceId,
     perPage = 40,
     page = 0,
+    slim = false,
   }: {
     threadId: string;
     resourceId?: string;
@@ -577,6 +585,7 @@ class MastraManager extends BaseManager {
      * Defaults to 0 if not specified.
      */
     page?: number;
+    slim?: boolean;
   }): Promise<{
     total: number;
     hasMore: boolean;
@@ -594,13 +603,64 @@ class MastraManager extends BaseManager {
       perPage,
       page,
     });
+    const uiMessages = toAISdkV5Messages(messages.messages);
     return {
       total: messages.total,
       hasMore: messages.hasMore,
       page: messages.page,
       perPage: messages.perPage,
-      messages: toAISdkV5Messages(messages.messages),
-      mastraDBMessages: messages.messages,
+      messages: slim ? slimUiMessages(uiMessages, threadId) : uiMessages,
+      mastraDBMessages: slim ? [] : messages.messages,
+    };
+  }
+
+  @channel(MastraChannel.GetToolCallDetail)
+  public async getToolCallDetail({
+    threadId,
+    toolCallId,
+    resourceId,
+  }: {
+    threadId: string;
+    toolCallId: string;
+    resourceId?: string;
+  }): Promise<ToolCallDetail | undefined> {
+    if (!threadId || !toolCallId) return undefined;
+
+    const cached = getCachedToolCallDetail(threadId, toolCallId);
+    const storage = this.mastra.getStorage();
+    const memoryStore = await storage.getStore('memory');
+    const thread = await memoryStore?.getThreadById({ threadId });
+    const resolvedResourceId =
+      resourceId || thread?.resourceId || DEFAULT_RESOURCE_ID;
+
+    const loadDetail = async (targetResourceId: string) => {
+      const listed = await memoryStore.listMessages({
+        threadId,
+        resourceId: targetResourceId,
+        perPage: false,
+      });
+      return findToolCallDetailInMessages(
+        toAISdkV5Messages(listed.messages),
+        toolCallId,
+        threadId,
+      );
+    };
+
+    const fromDb =
+      (await loadDetail(resolvedResourceId)) ||
+      (await loadDetail(`${resolvedResourceId}.history`));
+
+    if (!cached && !fromDb) return undefined;
+
+    return {
+      threadId,
+      toolCallId,
+      toolName: cached?.toolName || fromDb?.toolName || '',
+      state: cached?.state || fromDb?.state,
+      input: cached?.input !== undefined ? cached.input : fromDb?.input,
+      output: cached?.output !== undefined ? cached.output : fromDb?.output,
+      errorText:
+        cached?.errorText !== undefined ? cached.errorText : fromDb?.errorText,
     };
   }
 
@@ -644,7 +704,6 @@ class MastraManager extends BaseManager {
   })
   @channel(MastraChannel.CreateThread)
   public async createThread(options?: {
-    tools?: string[];
     subAgents?: string[];
     model?: string;
     resourceId?: string;
@@ -656,7 +715,6 @@ class MastraManager extends BaseManager {
     const memoryStore = await storage.getStore('memory');
     let projectId;
     let project;
-    let agent: Agent | undefined;
     if (options?.resourceId?.startsWith('project:')) {
       projectId = options.resourceId.split(':')[1];
       project = await projectManager.getProject(projectId);
@@ -664,9 +722,6 @@ class MastraManager extends BaseManager {
     const appInfo = await appManager.getInfo();
     const agentId =
       options?.agentId || project?.defaultAgentId || appInfo.defaultAgent;
-    if (agentId) {
-      agent = await agentManager.getAgent(agentId);
-    }
     const thread = await memoryStore.saveThread({
       thread: {
         id: nanoid(),
@@ -681,7 +736,6 @@ class MastraManager extends BaseManager {
           model:
             options?.model ||
             project?.defaultModelId ||
-            agent?.defaultModelId ||
             (appInfo.defaultModel?.model as string),
         },
       },
@@ -700,17 +754,21 @@ class MastraManager extends BaseManager {
     const memoryStore = await storage.getStore('memory');
     // let thread = await this.getThread(id);
 
-    const tools = [...new Set((data?.metadata?.tools as string[]) || [])];
     const subAgents = [
       ...new Set((data?.metadata?.subAgents as string[]) || []),
     ];
+    const {
+      tools: _tools,
+      disabledAutoSkills: _disabledAutoSkills,
+      ...metadata
+    } = data?.metadata || {};
 
     let thread = await memoryStore.getThreadById({ threadId: id });
     const oldTitle = thread.title || DEFAULT_TITLE;
     thread = await memoryStore.updateThread({
       id: id,
       title: data?.title || DEFAULT_TITLE,
-      metadata: { ...(data?.metadata || {}), tools, subAgents },
+      metadata: { ...metadata, subAgents },
     });
 
     if (thread.resourceId.startsWith('project:')) {
@@ -721,14 +779,10 @@ class MastraManager extends BaseManager {
       if (project) {
         project.defaultAgentId =
           (data.metadata?.agentId as string) || appInfo.defaultAgent;
-        const agent = await agentManager.getAgent(project.defaultAgentId);
         project.defaultModelId =
           (data.metadata?.model as string) ||
-          agent?.defaultModelId ||
+          project.defaultModelId ||
           (appInfo.defaultModel?.model as string);
-        project.defaultTools = [
-          ...new Set((data.metadata?.tools as string[]) || []),
-        ];
         project.defaultSubAgents = [
           ...new Set((data.metadata?.subAgents as string[]) || []),
         ];
@@ -926,6 +980,20 @@ class MastraManager extends BaseManager {
       appManager.sendEvent(ChatEvent.ChatPendingMessageConsumed, {
         data: { chatId: message.chatId, id: message.id },
       });
+      if (message.source !== 'user') return;
+      // Keep this on the chat chunk stream so the renderer can insert the
+      // user message before later assistant tokens from the same run.
+      appManager.sendEvent(`chat:event:${message.chatId}`, {
+        type: ChatEvent.ChatChunk,
+        data: JSON.stringify({
+          type: 'data-user-message-injected',
+          data: {
+            id: message.id,
+            message: message.message,
+          },
+          transient: true,
+        }),
+      });
     });
   }
 
@@ -1117,8 +1185,7 @@ class MastraManager extends BaseManager {
       return undefined;
     }
     const appInfo = await appManager.getInfo();
-    const modelId =
-      data.model || appInfo?.defaultModel?.fastModel;
+    const modelId = data.model || appInfo?.defaultModel?.fastModel;
     if (!modelId) return undefined;
 
     const history = await memoryStore.listMessages({
@@ -1151,9 +1218,6 @@ class MastraManager extends BaseManager {
       messages: uiMessages,
       webSearch,
       think = true,
-      tools = [],
-      disabledAutoSkills: inputDisabledAutoSkills,
-      subAgents = [],
       runId,
       chatId,
       options,
@@ -1205,38 +1269,11 @@ class MastraManager extends BaseManager {
     }
 
     model ||= threadMetadata.model as string | undefined;
-    if (data.tools === undefined && Array.isArray(threadMetadata.tools)) {
-      tools = threadMetadata.tools as string[];
-    }
 
-    const agentEntity = await this.agentsRepository.findOne({
-      where: { id: agentId },
-    });
-    if (tools.length === 0) {
-      tools = agentEntity.tools as string[];
-    }
-    let selectedTools = [...tools];
-    let disabledAutoSkills =
-      inputDisabledAutoSkills ??
-      (threadMetadata.disabledAutoSkills as string[] | undefined) ??
-      [];
-    const autoLoadSkillIds = await toolsManager.getAutoLoadSkillIds();
-    tools = [
-      ...new Set([
-        ...tools.filter((id) => !disabledAutoSkills.includes(id)),
-        ...autoLoadSkillIds.filter((id) => !disabledAutoSkills.includes(id)),
-      ]),
-    ];
-    if (
-      data.subAgents === undefined &&
-      Array.isArray(threadMetadata.subAgents)
-    ) {
-      subAgents = threadMetadata.subAgents as string[];
-    }
-
-    if (subAgents.length === 0) {
-      subAgents = agentEntity.subAgents as string[];
-    }
+    const resolvedAgent = await agentManager.getAgent(agentId);
+    const subAgents = [...(resolvedAgent.subAgents ?? [])];
+    /** Tools this run adds on top of the agent's own, e.g. goal tools and slash-invoked skills. */
+    const extraTools: string[] = [];
 
     // for (const uiMessage of uiMessages) {
     //   delete uiMessage.id;
@@ -1247,7 +1284,7 @@ class MastraManager extends BaseManager {
 
     if (!model) {
       model =
-        agentEntity?.defaultModelId ||
+        project?.defaultModelId ||
         (await appManager.getInfo())?.defaultModel?.model;
     }
 
@@ -1297,8 +1334,6 @@ class MastraManager extends BaseManager {
         title: currentThread.title,
         metadata: {
           ...(currentThread.metadata || {}),
-          tools: selectedTools,
-          disabledAutoSkills,
           subAgents,
           agentId: agentId,
           model: model,
@@ -1334,7 +1369,6 @@ class MastraManager extends BaseManager {
       requestContext.set('skillsLoaded', skillsLoaded);
       requestContext.set('model', model);
       requestContext.set('threadId', chatId);
-      requestContext.set('tools', tools);
       requestContext.set('subAgents', subAgents);
       requestContext.set('agentId', agentId);
       requestContext.set('projectId', project?.id);
@@ -1362,7 +1396,7 @@ class MastraManager extends BaseManager {
 
       agent = await agentManager.buildAgent(agentId, {
         modelId: model,
-        tools: tools,
+        tools: extraTools,
         subAgents: subAgents,
         requestContext,
       });
@@ -1614,10 +1648,10 @@ class MastraManager extends BaseManager {
       let _inputMessage: UIMessage | undefined = inputMessage as UIMessage;
       let resume = toolCallId
         ? {
-          toolCallId,
-          approved,
-          resumeData,
-        }
+            toolCallId,
+            approved,
+            resumeData,
+          }
         : undefined;
       const prependPendingSystemReminder = (message: UIMessage) => {
         message.parts = [
@@ -1633,27 +1667,6 @@ class MastraManager extends BaseManager {
         pending: PendingChatMessageInput,
         systemReminder = false,
       ) => {
-        if (pending.options?.disabledAutoSkills !== undefined) {
-          disabledAutoSkills = pending.options.disabledAutoSkills;
-        }
-        if (pending.options?.tools) {
-          selectedTools = pending.options.tools;
-          tools = [
-            ...new Set([
-              ...pending.options.tools.filter(
-                (id) => !disabledAutoSkills.includes(id),
-              ),
-              ...autoLoadSkillIds.filter(
-                (id) => !disabledAutoSkills.includes(id),
-              ),
-            ]),
-          ];
-          requestContext.set('tools', tools);
-        }
-        if (pending.options?.subAgents) {
-          subAgents = pending.options.subAgents;
-          requestContext.set('subAgents', subAgents);
-        }
         if (pending.options?.think !== undefined) {
           think = pending.options.think;
           requestContext.set('think', think);
@@ -1730,26 +1743,15 @@ class MastraManager extends BaseManager {
                 const skill = skills.find(x => text.startsWith("/" + x.id + ' ') || text == "/" + x.id);
                 if (skill) {
                   slashCommand = skill.id;
-                  if (skill) {
-                    if (!tools.includes(skill.id)) {
-                      tools.push(skill.id);
-                      selectedTools = [
-                        ...new Set([...selectedTools, skill.id]),
-                      ];
-                      currentThread = await memoryStore.updateThread({
-                        id: chatId,
-                        title: currentThread.title,
-                        metadata: {
-                          ...(currentThread.metadata || {}),
-                          tools: selectedTools,
-                        },
-                      });
-                      appManager.sendEvent(`chat:event:${chatId}`, {
-                        type: ChatEvent.ChatThreadChanged,
-                        data: {},
-                      });
-
-                    }
+                  const offeredTools = (requestContext.get('tools') as string[]) ?? [];
+                  if (!offeredTools.includes(skill.id) && !extraTools.includes(skill.id)) {
+                    extraTools.push(skill.id);
+                    agent = await agentManager.buildAgent(agentId, {
+                      modelId: model,
+                      tools: extraTools,
+                      subAgents: subAgents,
+                      requestContext,
+                    });
                   }
                 }
               }
@@ -1942,7 +1944,6 @@ class MastraManager extends BaseManager {
           }
 
 
-          tools = requestContext.get('tools') as string[];
           const skillsLoaded = requestContext.get('skillsLoaded') as string[] || [];
           const tasks = requestContext.get('tasks') as ChatTask[] || [];
           const fileLastReadTime = requestContext.get('fileLastReadTime') as Record<string, number> || {};
@@ -1954,8 +1955,6 @@ class MastraManager extends BaseManager {
             metadata: {
               ...(currentThread.metadata || {}),
               tasks,
-              tools: selectedTools,
-              disabledAutoSkills,
               skillsLoaded: skillsLoaded,
               fileLastReadTime: fileLastReadTime,
             },
@@ -2006,14 +2005,14 @@ class MastraManager extends BaseManager {
               // 目标
               const { enable = false, objective = null, status = null } = requestContext.get('goal') as GoalConfig || {};
               if (enable && objective.trim().length > 0 && (status == 'pending' || !status)) {
-                if (!tools.includes(`${ToolType.BUILD_IN}:${GetGoal.toolName}`)) {
-                  tools.push(`${ToolType.BUILD_IN}:${GetGoal.toolName}`);
+                if (!extraTools.includes(`${ToolType.BUILD_IN}:${GetGoal.toolName}`)) {
+                  extraTools.push(`${ToolType.BUILD_IN}:${GetGoal.toolName}`);
                 }
-                if (!tools.includes(`${ToolType.BUILD_IN}:${CreateGoal.toolName}`)) {
-                  tools.push(`${ToolType.BUILD_IN}:${CreateGoal.toolName}`);
+                if (!extraTools.includes(`${ToolType.BUILD_IN}:${CreateGoal.toolName}`)) {
+                  extraTools.push(`${ToolType.BUILD_IN}:${CreateGoal.toolName}`);
                 }
-                if (!tools.includes(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`)) {
-                  tools.push(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`);
+                if (!extraTools.includes(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`)) {
+                  extraTools.push(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`);
                 }
 
                 _inputMessage = {
@@ -2089,11 +2088,11 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
                     goal: { enable: false, objective, status },
                   },
                 });
-                if (tools.includes(`${ToolType.BUILD_IN}:${GetGoal.toolName}`)) {
-                  tools.splice(tools.indexOf(`${ToolType.BUILD_IN}:${GetGoal.toolName}`), 1);
+                if (extraTools.includes(`${ToolType.BUILD_IN}:${GetGoal.toolName}`)) {
+                  extraTools.splice(extraTools.indexOf(`${ToolType.BUILD_IN}:${GetGoal.toolName}`), 1);
                 }
-                if (tools.includes(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`)) {
-                  tools.splice(tools.indexOf(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`), 1);
+                if (extraTools.includes(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`)) {
+                  extraTools.splice(extraTools.indexOf(`${ToolType.BUILD_IN}:${UpdateGoal.toolName}`), 1);
                 }
 
                 const pending = this.chatMessageQueue.takeNextBatch(chatId, [
@@ -2116,7 +2115,7 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
           }
           agent = await agentManager.buildAgent(agentId, {
             modelId: model,
-            tools: tools,
+            tools: extraTools,
             subAgents: subAgents,
             requestContext,
           });
@@ -2265,10 +2264,15 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
       'threadId' as never,
     ) as string;
     await appManager.refreshPreventSleep();
-    const stream = await startNextStep(agent, inputMessage, streamOptions, resume);
+    const stream = await startNextStep(
+      agent,
+      inputMessage,
+      streamOptions,
+      resume,
+    );
     const uiStream = toAISdkStream(stream, {
       from: 'agent',
-      sendReasoning: false,
+      sendReasoning: true,
       sendStart: false,
       sendFinish: false,
       // lastMessageId: inputMessage[inputMessage.length - 1].id,
@@ -2354,10 +2358,13 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
               });
             }
             if (value.type != 'text-delta') {
-              appManager.sendEvent(`chat:event:${chatId}`, {
-                type: ChatEvent.ChatChunk,
-                data: JSON.stringify(value),
-              });
+              const slimChunk = slimUiMessageChunk(chatId, value);
+              if (slimChunk != null) {
+                appManager.sendEvent(`chat:event:${chatId}`, {
+                  type: ChatEvent.ChatChunk,
+                  data: JSON.stringify(slimChunk),
+                });
+              }
             }
             delete cache.textDelta[id];
           }
@@ -2367,9 +2374,14 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
 
       console.log('Stream chunk:', value);
 
+      const slimChunk = slimUiMessageChunk(chatId, value);
+      if (slimChunk == null) {
+        continue;
+      }
+
       appManager.sendEvent(`chat:event:${chatId}`, {
         type: ChatEvent.ChatChunk,
-        data: JSON.stringify(value),
+        data: JSON.stringify(slimChunk),
       });
     }
 
@@ -2443,38 +2455,20 @@ ${skill.content}
     }
 
     // 注入Skills元数据
-    let _skills = [];
-
-    for (const tool of tools.filter((x) =>
-      x.startsWith(`${ToolType.SKILL}:`),
-    )) {
-      const skill = await skillManager.getSkill(
-        tool as `${ToolType.SKILL}:${string}`,
-      );
+    const skillIds = tools.filter((x) => x.startsWith(`${ToolType.SKILL}:`));
+    const workspaceSkills = new Map(
+      (skillIds.length > 0 ? await getWorkspaceSkills(workspace) : []).map(
+        (skill) => [skill.id, skill],
+      ),
+    );
+    const _skills = [];
+    for (const skillId of skillIds) {
+      const skill =
+        workspaceSkills.get(skillId as `${ToolType.SKILL}:${string}`) ??
+        (await skillManager.getSkill(skillId as `${ToolType.SKILL}:${string}`));
       if (skill) {
         _skills.push(skill);
       }
-    }
-
-    if (
-      workspace &&
-      fs.existsSync(workspace) &&
-      fs.statSync(workspace).isDirectory()
-    ) {
-      const skillsPaths = [path.join(workspace, '.aime-chat', 'skills'), path.join(workspace, 'skills'), path.join(workspace, '.agents', 'skills')];
-      for (const skillsPath of skillsPaths) {
-        if (fs.existsSync(skillsPath) && fs.statSync(skillsPath).isDirectory()) {
-          const skills = await getSkills(skillsPath);
-          for (const skill of skills) {
-            if (_skills.map((x) => x.id).includes(skill.id)) {
-              _skills = _skills.filter((x) => x.id !== skill.id);
-            }
-            _skills.push(skill);
-          }
-        }
-
-      }
-
     }
 
     if (_skills.length > 0) {
@@ -2533,12 +2527,13 @@ Your have a goal to achieve: ${goal.objective}
 As you answer the user's questions, you can use the following context:
 ${agentsMd}
 
-${memoryMd
-        ? `Contents of ${memoryMdPath.replaceAll('\\', '/')} (user's auto-memory, persists across conversations):
+${
+  memoryMd
+    ? `Contents of ${memoryMdPath.replaceAll('\\', '/')} (user's auto-memory, persists across conversations):
 ${memoryMd.split('\n').slice(0, 200).join('\n')}
 `
-        : ''
-      }
+    : ''
+}
 # currentDate
 Today's date is ${new Date().toISOString().split('T')[0]}.
 
@@ -2643,6 +2638,7 @@ ${timelineDigest}
       DefaultAgent.agentName,
       {
         modelId: modelId,
+        withoutTools: true,
         instructions: `You will generate a short title based on the first message a user begins a conversation with
 - ensure it is not more than 80 characters long
 - the title should be a summary of the user's message
@@ -2748,12 +2744,12 @@ ${timelineDigest}
     ) {
       console.log(
         'Not Compress Now: ' +
-        ((tokenCount / maxContextSize) * 100).toFixed(2) +
-        '% ' +
-        'Total Tokens: ' +
-        tokenCount +
-        ' Max Size: ' +
-        maxContextSize,
+          ((tokenCount / maxContextSize) * 100).toFixed(2) +
+          '% ' +
+          'Total Tokens: ' +
+          tokenCount +
+          ' Max Size: ' +
+          maxContextSize,
       );
       return { keepMessages: messages, hasCompressed: false };
     }
@@ -3131,7 +3127,7 @@ IMPORTANT: Do NOT use any tools. You MUST respond with ONLY the <summary>...</su
       .addSelect('SUM(COALESCE(u.total_costs_usd, 0))', 'totalCostsUsd')
       .where(
         base.expressionMap.wheres.map((w) => w.condition).join(' AND ') ||
-        '1=1',
+          '1=1',
         base.getParameters(),
       )
       .groupBy(dayExpr)
@@ -3150,7 +3146,7 @@ IMPORTANT: Do NOT use any tools. You MUST respond with ONLY the <summary>...</su
       .addSelect('SUM(COALESCE(u.total_costs_usd, 0))', 'totalCostsUsd')
       .where(
         base.expressionMap.wheres.map((w) => w.condition).join(' AND ') ||
-        '1=1',
+          '1=1',
         base.getParameters(),
       )
       .groupBy('resourceId')
@@ -3169,7 +3165,7 @@ IMPORTANT: Do NOT use any tools. You MUST respond with ONLY the <summary>...</su
       .addSelect('SUM(COALESCE(u.total_costs_usd, 0))', 'totalCostsUsd')
       .where(
         base.expressionMap.wheres.map((w) => w.condition).join(' AND ') ||
-        '1=1',
+          '1=1',
         base.getParameters(),
       )
       .groupBy('modelId')

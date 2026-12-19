@@ -1,8 +1,8 @@
-import { InteractiveHtml } from './interactive-html';
+import { IntelligentUI } from './intelligent-ui';
 
-describe('InteractiveHtml', () => {
+describe('IntelligentUI', () => {
   it('suspends until resume data is provided', async () => {
-    const tool = new InteractiveHtml();
+    const tool = new IntelligentUI();
     const suspend = jest.fn((payload) => payload);
 
     const result = await tool.execute({ html: '<button>Continue</button>' }, {
@@ -18,7 +18,7 @@ describe('InteractiveHtml', () => {
   });
 
   it('returns the dynamic resume data without changing its shape', async () => {
-    const tool = new InteractiveHtml();
+    const tool = new IntelligentUI();
     const resumeData = {
       action: 'save',
       values: { name: 'Aime', enabled: true },
@@ -32,7 +32,7 @@ describe('InteractiveHtml', () => {
   });
 
   it('accepts optional tips alongside the required html', () => {
-    const tool = new InteractiveHtml();
+    const tool = new IntelligentUI();
 
     expect(
       tool.inputSchema.parse({

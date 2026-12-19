@@ -24,6 +24,10 @@ import fs from 'fs';
 import { runCommand } from '../utils/shell';
 import { getUVRuntime } from '../app/runtime';
 import {
+  ensurePaddleOcrJsModels,
+  isPaddleOcrJsManagedModel,
+} from '../ocr/paddleocr-js-models';
+import {
   AutoConfig,
   AutoModel,
   AutoModelForSequenceClassification,
@@ -173,10 +177,18 @@ class LocalModelManager extends BaseManager {
     if (setAsDefault && (!defaultField || model.selectable === false)) {
       throw localModelError(`This ${type} model cannot be set as a default`);
     }
+    const ocrDownload = type === 'ocr' && isPaddleOcrJsManagedModel(model.id);
     if (
-      !['huggingface', 'modelscope'].includes(source) ||
-      !model.download?.some((item) => item.source === source) ||
-      !model.repo
+      !ocrDownload &&
+      (!['huggingface', 'modelscope'].includes(source) ||
+        !model.download?.some((item) => item.source === source) ||
+        !model.repo)
+    ) {
+      throw localModelError(`Unsupported download source: ${String(source)}`);
+    }
+    if (
+      ocrDownload &&
+      !model.download?.some((item) => item.source === source)
     ) {
       throw localModelError(`Unsupported download source: ${String(source)}`);
     }
@@ -192,7 +204,16 @@ class LocalModelManager extends BaseManager {
         await this.downloadModel({ modelId: dependency, type, source });
       }
       const modelPath = getLocalModelPath(appInfo.modelPath, type, model.id);
-      if (!isModelFullyDownloaded(modelPath, model)) {
+      if (ocrDownload) {
+        try {
+          await ensurePaddleOcrJsModels(model.id, appInfo.modelPath);
+        } catch (error) {
+          throw localModelError(
+            `Failed to download model: ${error instanceof Error ? error.message : String(error)}`,
+            500,
+          );
+        }
+      } else if (!isModelFullyDownloaded(modelPath, model)) {
         const uv = await getUVRuntime(true);
         const isWindows = process.platform === 'win32';
         if (
@@ -306,6 +327,10 @@ class LocalModelManager extends BaseManager {
     this.operations.set(key, 'deleting');
     try {
       if (type === 'tts' || type === 'stt') await this.releaseAudioModels?.();
+      if (type === 'ocr') {
+        const { destroyPaddleOcrJsService } = await import('../ocr/paddleocr-js');
+        await destroyPaddleOcrJsService();
+      }
       const appInfo = await appManager.getInfo();
       const modelPath = getLocalModelPath(appInfo.modelPath, type, model.id);
       await fs.promises.rm(modelPath, { recursive: true, force: true });

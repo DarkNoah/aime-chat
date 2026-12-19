@@ -1,14 +1,14 @@
-export type InteractiveHtmlMessageListener = (event: MessageEvent) => void;
+export type IntelligentUIMessageListener = (event: MessageEvent) => void;
 
-const listeners = new Set<InteractiveHtmlMessageListener>();
+const listeners = new Set<IntelligentUIMessageListener>();
 let isListening = false;
 
 const dispatchMessage = (event: MessageEvent) => {
   listeners.forEach((listener) => listener(event));
 };
 
-export const subscribeToInteractiveHtmlMessages = (
-  listener: InteractiveHtmlMessageListener,
+export const subscribeToIntelligentUIMessages = (
+  listener: IntelligentUIMessageListener,
 ) => {
   listeners.add(listener);
 

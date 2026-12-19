@@ -40,6 +40,7 @@ function slugify(name: string): string {
 export class CreatePlan extends BaseTool<CreatePlanParams> {
   static readonly toolName = 'CreatePlan';
   id: string = 'CreatePlan';
+  displayDescription = 'name';
   description = `Create a plan for the current task.
 
 Use this tool for any kind of task that benefits from an upfront plan - coding, research, writing, data analysis, operations, automation, etc.

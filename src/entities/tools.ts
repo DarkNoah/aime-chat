@@ -28,9 +28,6 @@ export class Tools {
   @Column({ default: false })
   isActive?: boolean;
 
-  @Column({ default: false, nullable: true })
-  autoLoad?: boolean;
-
   @Column('json', { nullable: true })
   value?: any;
 

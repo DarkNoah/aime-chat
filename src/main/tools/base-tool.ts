@@ -29,6 +29,11 @@ abstract class BaseTool<
   suspendSchema?: any;
   resumeSchema?: any;
   descriptionField?: string;
+  /**
+   * Input field name shown next to the tool name in the chat UI.
+   * Empty means the UI only shows the tool name.
+   */
+  displayDescription?: string;
   doc?: string;
   tags?: string[];
   configSchema?: ZodSchema;

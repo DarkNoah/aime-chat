@@ -36,21 +36,14 @@ import {
   DialogTitle,
 } from '@/renderer/components/ui/dialog';
 import { ChatModelSelect } from '@/renderer/components/chat-ui/chat-model-select';
-import { ChatToolSelector } from '@/renderer/components/chat-ui/chat-tool-selector';
 import { ChatAgentSelector } from '@/renderer/components/chat-ui/chat-agent-selector';
-import { useSkillDisplayName } from '@/renderer/components/skills-ui/skill-metadata';
 import { cn } from '@/renderer/lib/utils';
-import { Agent, AgentTags } from '@/types/agent';
+import { Agent, AgentTags, AgentToolMode } from '@/types/agent';
 import { ChatSubmitOptions } from '@/types/chat';
 import { Tool, ToolType } from '@/types/tool';
-import {
-  agentDetailPath,
-  getToolIdLabel,
-  hubTabPath,
-  isCustomAgent,
-  toolDetailPath,
-} from './hub-model';
+import { agentDetailPath, hubTabPath, isCustomAgent } from './hub-model';
 import { AgentAvatar, StatusIndicator, TagChip } from './hub-visuals';
+import { AgentToolConfig } from './agent-tool-config';
 import {
   ConfirmDeleteButton,
   DetailHeader,
@@ -70,6 +63,7 @@ type AgentDraft = {
   tags: string[];
   greeting: string;
   suggestions: string[];
+  toolMode: AgentToolMode;
   tools: string[];
   subAgents: string[];
 };
@@ -84,6 +78,7 @@ const DRAFT_KEYS: DraftKey[] = [
   'tags',
   'greeting',
   'suggestions',
+  'toolMode',
   'tools',
   'subAgents',
 ];
@@ -99,6 +94,7 @@ function toDraft(agent: Agent): AgentDraft {
     tags: agent.tags ?? [],
     greeting: agent.greeting ?? '',
     suggestions: agent.suggestions ?? [],
+    toolMode: agent.toolMode ?? AgentToolMode.INHERIT,
     tools: agent.tools ?? [],
     subAgents: agent.subAgents ?? [],
   };
@@ -116,47 +112,6 @@ function changedKeys(saved: AgentDraft, draft: AgentDraft): DraftKey[] {
   const b = normalizeDraft(draft);
   return DRAFT_KEYS.filter(
     (key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]),
-  );
-}
-
-const TOOL_GROUPS: { type: ToolType; labelKey: string }[] = [
-  { type: ToolType.BUILD_IN, labelKey: 'tools_hub.tabs.builtin' },
-  { type: ToolType.MCP, labelKey: 'tools_hub.tabs.connectors' },
-  { type: ToolType.SKILL, labelKey: 'tools_hub.tabs.skills' },
-];
-
-function RemovableChip({
-  label,
-  to,
-  removeLabel,
-  onRemove,
-}: {
-  label: string;
-  to?: string;
-  removeLabel: string;
-  onRemove: () => void;
-}) {
-  return (
-    <span className="inline-flex h-7 max-w-full items-center gap-0.5 rounded-md border bg-background pr-0.5 pl-2 text-xs dark:bg-input/30">
-      {to ? (
-        <Link
-          to={to}
-          className="truncate outline-none hover:underline focus-visible:underline"
-        >
-          {label}
-        </Link>
-      ) : (
-        <span className="truncate">{label}</span>
-      )}
-      <button
-        type="button"
-        aria-label={removeLabel}
-        onClick={onRemove}
-        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <IconX className="size-3" />
-      </button>
-    </span>
   );
 }
 
@@ -237,7 +192,6 @@ function ExportConfigDialog({
 
 export default function AgentEditor() {
   const { t } = useTranslation();
-  const skillName = useSkillDisplayName();
   const navigate = useNavigate();
   const { id = '' } = useParams();
   const [agent, setAgent] = useState<Agent | null>(null);
@@ -272,7 +226,7 @@ export default function AgentEditor() {
     setLoading(true);
     load();
     window.electron.tools
-      .getList()
+      .getAvailableTools()
       .then((data: Record<ToolType, Tool[]>) => setToolCatalog(data))
       .catch(() => {});
     window.electron.agents
@@ -376,34 +330,17 @@ export default function AgentEditor() {
     navigate('/chat', { state: { options } });
   };
 
-  const resolveTool = (toolId: string): { label: string; to?: string } => {
-    const rawLabel = getToolIdLabel(toolId);
-    if (toolId.startsWith(`${ToolType.SKILL}:`)) {
-      const skill = toolCatalog[ToolType.SKILL]?.find((x) => x.id === toolId);
-      return {
-        label: skill ? skillName(skill) : rawLabel,
-        to: toolDetailPath(toolId),
-      };
-    }
-    if (toolId.startsWith(`${ToolType.MCP}:`)) {
-      const server = toolCatalog[ToolType.MCP]?.find((x) =>
-        toolId.startsWith(`${ToolType.MCP}:${x.name}_`),
-      );
-      return {
-        label: server ? rawLabel.slice(server.name.length + 1) : rawLabel,
-        to: server ? toolDetailPath(server.id) : undefined,
-      };
-    }
-    return {
-      label: t(`tool_name.${rawLabel.toLowerCase()}`, rawLabel),
-      to: toolDetailPath(toolId),
-    };
+  const handleToolModeChange = (toolMode: AgentToolMode) => {
+    setDraft((prev) => {
+      if (!prev || !savedDraft) return prev;
+      const tools =
+        toolMode === AgentToolMode.CUSTOM &&
+        savedDraft.toolMode !== AgentToolMode.CUSTOM
+          ? (agent?.defaultTools ?? [])
+          : savedDraft.tools;
+      return { ...prev, toolMode, tools };
+    });
   };
-
-  const resolveMcpServerLabel = (toolId: string) =>
-    toolCatalog[ToolType.MCP]?.find((x) =>
-      toolId.startsWith(`${ToolType.MCP}:${x.name}_`),
-    )?.name;
 
   if (loading) return <DetailLoading />;
   if (notFound || !agent || !draft) {
@@ -617,6 +554,15 @@ export default function AgentEditor() {
             </div>
           </DetailSection>
 
+          <AgentToolConfig
+            mode={draft.toolMode}
+            tools={draft.tools}
+            defaultTools={agent.defaultTools ?? []}
+            catalog={toolCatalog}
+            onModeChange={handleToolModeChange}
+            onToolsChange={(tools) => update('tools', tools)}
+          />
+
           <DetailSection title={t('tools_hub.agent.conversation')}>
             <FieldGroup className="gap-5">
               <Field>
@@ -686,70 +632,6 @@ export default function AgentEditor() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-6">
-          <DetailSection
-            title={t('tools_hub.agent.tools')}
-            count={draft.tools.length}
-            actions={
-              <ChatToolSelector
-                value={draft.tools}
-                onChange={(tools) => update('tools', tools)}
-              >
-                <Button variant="outline" size="sm">
-                  <IconAdjustmentsHorizontal />
-                  {t('tools_hub.agent.configure')}
-                </Button>
-              </ChatToolSelector>
-            }
-          >
-            {draft.tools.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t('tools_hub.agent.tools_empty')}
-              </p>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {TOOL_GROUPS.map(({ type, labelKey }) => {
-                  const ids = draft.tools.filter((toolId) =>
-                    toolId.startsWith(`${type}:`),
-                  );
-                  if (ids.length === 0) return null;
-                  return (
-                    <div key={type} className="flex flex-col gap-2">
-                      <h3 className="text-xs font-medium text-muted-foreground">
-                        {t(labelKey)}
-                        <span className="ml-1.5 tabular-nums">{ids.length}</span>
-                      </h3>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ids.map((toolId) => {
-                          const { label, to } = resolveTool(toolId);
-                          const server =
-                            type === ToolType.MCP
-                              ? resolveMcpServerLabel(toolId)
-                              : undefined;
-                          return (
-                            <RemovableChip
-                              key={toolId}
-                              label={server ? `${server} · ${label}` : label}
-                              to={to}
-                              removeLabel={t('tools_hub.agent.remove_item', {
-                                name: label,
-                              })}
-                              onRemove={() =>
-                                update(
-                                  'tools',
-                                  draft.tools.filter((x) => x !== toolId),
-                                )
-                              }
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </DetailSection>
-
           <DetailSection
             title={t('tools_hub.agent.sub_agents')}
             count={draft.subAgents.length}

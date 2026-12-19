@@ -34,7 +34,7 @@ import { codeAgentInstructions } from './prompts/code-agent-prompt';
 import { Plan } from './plan-agent';
 import { LibSQLDatabaseInfo, LibSQLDescribeTable, LibSQLListTable, LibSQLRun } from '@/main/tools/database/libsql';
 import { Message } from '@/main/tools/common/message';
-import { AgentBrowser } from '@/main/tools/browser';
+import { Exec } from '@/main/tools/exec';
 import { GenerateVideo } from '@/main/tools/video/generate-video';
 import { Generate3D } from '@/main/tools/3d/generate-3d';
 import { GenerateImage } from '@/main/tools/image/generate-image';
@@ -47,8 +47,10 @@ import {
   KnowledgeBaseList,
   KnowledgeBaseSearch,
 } from '@/main/tools/knowledge-base';
-import { InteractiveHtml } from '@/main/tools/common/interactive-html';
+import { IntelligentUI } from '@/main/tools/common/intelligent-ui';
 import { MusicGeneration, SpeechToText, TextToSpeech, ListVoices } from '@/main/tools/audio';
+import { Extract } from '@/main/tools/work/extract';
+import { CronsList, CronsUpdate, CronsCreate, CronsDelete } from '@/main/tools/crons';
 
 export class CodeAgent extends BaseAgent {
   static readonly agentName = 'CodeAgent';
@@ -60,7 +62,7 @@ export class CodeAgent extends BaseAgent {
   tools: string[] = [
     // `${ToolType.BUILD_IN}:${TodoWrite.toolName}`,
     `${ToolType.BUILD_IN}:${AskUserQuestion.toolName}`,
-    // `${ToolType.BUILD_IN}:${InteractiveHtml.toolName}`,
+    // `${ToolType.BUILD_IN}:${IntelligentUI.toolName}`,
     // `${ToolType.BUILD_IN}:${Task.toolName}`,
     `${ToolType.BUILD_IN}:${Bash.toolName}`,
     `${ToolType.BUILD_IN}:${BashOutput.toolName}`,
@@ -92,7 +94,7 @@ export class CodeAgent extends BaseAgent {
     `${ToolType.BUILD_IN}:${KnowledgeBaseList.toolName}`,
 
     `${ToolType.BUILD_IN}:${KnowledgeBaseGetItem.toolName}`,
-    `${ToolType.BUILD_IN}:${AgentBrowser.toolName}`,
+    `${ToolType.BUILD_IN}:${Exec.toolName}`,
     `${ToolType.BUILD_IN}:${GenerateImage.toolName}`,
     // `${ToolType.BUILD_IN}:${GenerateVideo.toolName}`,
     // `${ToolType.BUILD_IN}:${Generate3D.toolName}`,
@@ -105,7 +107,15 @@ export class CodeAgent extends BaseAgent {
     `${ToolType.BUILD_IN}:${ListVoices.toolName}`,
 
     `${ToolType.BUILD_IN}:${CreateGoal.toolName}`,
-    `${ToolType.SKILL}:local:agent-browser`,
+    `${ToolType.BUILD_IN}:${Extract.toolName}`,
+    `${ToolType.BUILD_IN}:${IntelligentUI.toolName}`,
+
+    `${ToolType.BUILD_IN}:${CronsList.toolName}`,
+    `${ToolType.BUILD_IN}:${CronsCreate.toolName}`,
+    `${ToolType.BUILD_IN}:${CronsUpdate.toolName}`,
+    `${ToolType.BUILD_IN}:${CronsDelete.toolName}`,
+
+
     `${ToolType.SKILL}:local:aime-chat-docs`,
   ];
   subAgents: string[] = [`${Explore.agentName}`, `${Plan.agentName}`];

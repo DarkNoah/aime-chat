@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { chromium, type Browser } from 'playwright';
 import z from 'zod';
 import type { ToolExecutionContext } from '@mastra/core/tools' with {
   'resolution-mode': 'import',
 };
 import BaseTool from '../base-tool';
 import { threadBrowserManager } from '../../browser/manager';
-import { CdpTab } from '@/main/browser/cdp-bridge';
+import { browserAutomation } from '../../browser/playwright';
 
 const testPage = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>Playwright 接入测试</title></head><body>
@@ -24,6 +23,8 @@ export class PlaywrightTest extends BaseTool {
   static readonly toolName = 'PlaywrightTest';
 
   id = 'PlaywrightTest';
+
+  displayDescription = 'text';
 
   description =
     'Test Playwright against the existing Electron browser. Creates a new local test tab, writes and reads a temporary test cookie, fills text, clicks a button, and reads the result. The test cookie is removed afterward. Chat calls leave the result visible in the browser preview. Calls from the tool test panel clean up their temporary tab. Does not launch a separate browser or navigate external sites.';
@@ -52,29 +53,18 @@ export class PlaywrightTest extends BaseTool {
     try {
       return await manager.run(
         owner,
-        async (data, signal?: AbortSignal) => {
-          // const tab = manager.createCdpTab(owner, 'about:blank');
-          const cookieStore = data?.tab?.webContents.session.cookies;
+        async (signal) => {
+          const created = await manager.createTab(owner);
+          manager.activateTab(owner, created.id);
+          manager.setRunningTab(owner, created.id);
+          if (chatId) manager.requestPreview(owner);
+          const { page } = await browserAutomation.tab(owner, created.id);
+          signal.throwIfAborted();
+
+          const cookieStore = created.webContents.session.cookies;
           const cookieName = `aime_playwright_test_${randomUUID()}`;
           const cookieValue = randomUUID();
-
-          let browser: Browser | undefined;
-          // const cancel = () => manager.bridge.disconnect(owner, tab.id);
-          // manager.setRunningTab(owner, tabId);
-          //if (chatId) manager.requestPreview(owner);
-          // const endpoint = await manager.bridge.endpoint(owner, data.tab.id);
-          // signal?.throwIfAborted();
-          // // Connect to the owned native page; never call chromium.launch().
-          // browser = await chromium.connectOverCDP(endpoint, {
-          //   timeout: 10000,
-          // });
-          signal?.throwIfAborted();
-          // const context = browser.contexts()[0];
-          // const page = context?.pages()[0];
-          let page = data?.page;
-          if (!page) throw new Error('Electron test tab was not discovered.');
-
-          const context = data.page.context();
+          const context = page.context();
           await context.addCookies([
             {
               name: cookieName,
@@ -90,6 +80,7 @@ export class PlaywrightTest extends BaseTool {
             url: testCookieUrl,
             name: cookieName,
           });
+          await cookieStore.remove(testCookieUrl, cookieName);
           if (
             !cookies.some(
               (cookie) =>
@@ -100,35 +91,25 @@ export class PlaywrightTest extends BaseTool {
             throw new Error(
               'Playwright cookie verification failed in the Electron session.',
             );
-          page.setDefaultTimeout(10000);
-          await page.waitForTimeout(10000);
 
           await page.setContent(testPage);
           await page.getByRole('textbox', { name: '测试文字' }).fill(text);
-          await page
-            .getByRole('button', { name: '确认', exact: true })
-            .click();
+          await page.getByRole('button', { name: '确认', exact: true }).click();
           const result = await page.locator('#result').innerText();
-          signal?.throwIfAborted();
+          signal.throwIfAborted();
           if (result !== text)
             throw new Error('Playwright click verification failed.');
-          await cookieStore.remove(testCookieUrl, cookieName);
           return {
             success: true,
             engine: 'Chromium',
-            tabId: data?.tab?.id,
+            tabId: created.id,
             actions: ['addCookies', 'cookies', 'fill', 'click', 'readText'],
             cookiesVerified: true,
             result,
             previewAvailable: !!chatId,
           };
         },
-        {
-          signal: options?.abortSignal,
-          requestPreview: !!chatId,
-          newTab: true,
-          autoHandleConnect: true
-        }
+        { signal: options?.abortSignal },
       );
     } finally {
       if (!chatId) {

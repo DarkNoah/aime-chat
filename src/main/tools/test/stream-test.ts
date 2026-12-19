@@ -14,6 +14,7 @@ export const streamTestInputSchema = z.object({
 export class StreamTest extends BaseTool {
   static readonly toolName = 'StreamTest';
   id: string = 'StreamTest';
+  displayDescription = undefined;
   description = '测试工具';
   inputSchema = streamTestInputSchema;
 

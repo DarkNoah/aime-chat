@@ -33,6 +33,7 @@ async function getFileAttachmentsFromOutput(output: string): Promise<FileInfo[]>
 export class Message extends BaseTool {
   static readonly toolName = 'Message';
   id: string = 'Message';
+  displayDescription = 'event';
   description = `Send a message event to the user, used to display files, folders, or web preview, get use select result in the chat message.
 
 Usage notes:

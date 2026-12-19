@@ -49,3 +49,27 @@ export async function getSkills(workspace: string): Promise<SkillInfo[]> {
 
   return skillList;
 }
+
+/** Skills shipped inside a workspace; a later directory overrides an earlier one with the same id. */
+export async function getWorkspaceSkills(
+  workspace?: string,
+): Promise<SkillInfo[]> {
+  if (
+    !workspace ||
+    !fs.existsSync(workspace) ||
+    !fs.statSync(workspace).isDirectory()
+  ) {
+    return [];
+  }
+  const skillsPaths = [
+    path.join(workspace, '.aime-chat', 'skills'),
+    path.join(workspace, 'skills'),
+    path.join(workspace, '.agents', 'skills'),
+  ].filter((dir) => fs.existsSync(dir) && fs.statSync(dir).isDirectory());
+  const skills = new Map<string, SkillInfo>();
+  for (const skill of (await Promise.all(skillsPaths.map(getSkills))).flat()) {
+    skills.delete(skill.id);
+    skills.set(skill.id, skill);
+  }
+  return [...skills.values()];
+}

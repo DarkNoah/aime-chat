@@ -126,7 +126,7 @@ describe('hub-model', () => {
 
   it('filters skills by category chips', () => {
     const skills = [
-      tool({ id: 'skill:a', category: 'docs', autoLoad: true }),
+      tool({ id: 'skill:a', category: 'docs' }),
       tool({ id: 'skill:b', category: 'code' }),
     ];
     const base = { chip: ALL_CHIP, status: 'all' as const, query: '' };
@@ -150,7 +150,7 @@ describe('hub-model', () => {
 
   it('keeps skill groups that contain a skill matching the chip', () => {
     const groups = groupSkillsByRepo([
-      tool({ id: 'skill:pdf', repo: 'o/docs', category: 'docs', autoLoad: true }),
+      tool({ id: 'skill:pdf', repo: 'o/docs', category: 'docs' }),
       tool({ id: 'skill:lint', repo: 'o/code', category: 'code' }),
     ]);
     const base = { chip: ALL_CHIP, status: 'all' as const, query: '' };

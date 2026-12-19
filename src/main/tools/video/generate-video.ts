@@ -28,6 +28,7 @@ export class GenerateVideo extends BaseTool {
   static readonly toolName = 'GenerateVideo';
 
   id = GenerateVideo.toolName;
+  displayDescription = 'prompt';
 
   description = `Generate a video from a text prompt, optionally using first/last frames or reference media, and save it to a file.
 Uses the configured video model, falling back to the default video model in Settings.
