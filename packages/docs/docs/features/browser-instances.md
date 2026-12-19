@@ -4,7 +4,7 @@ sidebar_position: 3
 
 # 浏览器实例
 
-AIME Chat 统一使用 **Electron Chromium**。AgentBrowser 在聊天预览中显示并操作网页，WebFetch 的浏览器回退也复用同一会话，无需安装或启动独立 Edge、Chrome。
+AIME Chat 统一使用 **Electron Chromium**。Agent 通过 Exec 工具的 `browser` 模块在聊天预览中显示并操作网页，WebFetch 的浏览器回退也复用同一会话，无需安装或启动独立 Edge、Chrome。
 
 ## 实例管理
 
@@ -48,16 +48,37 @@ macOS 默认位置：
 - 单独关闭操作目标后，后续命令会明确报错，需要新建或选择 Tab。
 - 应用重启后登录数据保留，打开的 Tab 需要重新建立。
 
-```text
-AgentBrowser(command="tab new https://example.com")
-AgentBrowser(command="tab list")
-AgentBrowser(command="snapshot -i", tabId="t1")
-AgentBrowser(command="click @e2", tabId="t1")
-AgentBrowser(command="tab t2")
-AgentBrowser(command="tab close t1")
+Agent 在 Exec 工具中通过 JavaScript 操作浏览器，一次调用可以完成多步操作：
+
+```js
+import * as browser from 'browser';
+await browser.goto('https://example.com');
+text(await browser.snapshot());   // 可访问性快照，元素带有 [ref=e12]
+await browser.click('e12');       // ref 或 Playwright 选择器
+await browser.newTab('https://example.org');
+text(await browser.tabs());
+await browser.switchTab('t1');
+image(await browser.screenshot());
 ```
 
-通过 AgentBrowser 工具执行命令，不要指定 `--session`、`--cdp`、`--config` 或 `--profile`。需要手动登录时，打开聊天预览中的对应 Tab 即可。
+只有 `text()` 和 `image()` 的内容会返回给模型。需要手动登录时，打开聊天预览中的对应 Tab 即可。
+
+## 捕获请求与响应
+
+`browser.start()` 开始记录当前聊天所有 Tab 的网络请求（包括用户在预览中的手动操作），`browser.stop()` 停止记录：
+
+```js
+import * as browser from 'browser';
+await browser.start({ clear: true });
+await browser.goto('https://example.com');
+const { requests } = await browser.list({ resourceType: ['xhr', 'fetch'], query: 'user' });
+text(requests);
+text(await browser.read(requests[0].id)); // 请求头、响应头与正文
+```
+
+- `list()` 支持 `query`（不区分大小写，搜索 URL、请求头和正文）、`url`、`method`、`status`、`resourceType`、`state`、`tabId`、`limit`、`offset`，按时间倒序返回。
+- Cookie、Authorization、令牌等敏感字段会被脱敏；会保存 JSON、表单、XML、HTML、JavaScript、CSS 等文本正文，单条最多 64 KB。图片、字体等二进制正文会省略。
+- 记录仅保存在内存中，15 分钟后过期，删除聊天时一并清除。
 
 ## Playwright 接入测试
 

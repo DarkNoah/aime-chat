@@ -13,6 +13,7 @@ import { ToolTags } from '@/types/tool';
 export class NodejsExecute extends BaseTool {
   static readonly toolName = 'NodejsExecute';
   id: string = 'NodejsExecute';
+  displayDescription = undefined;
   description = `Run node.js code with Bun
 Usage:
 - Each execution environment runs code in a new system temporary directory, which is deleted after the run is completed.

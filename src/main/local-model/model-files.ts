@@ -11,6 +11,7 @@ export function isModelFullyDownloaded(
 ): boolean {
   const audio = model?.library === 'mlx' || model?.library === 'pytorch';
   const diarization = model?.library === 'pyannote';
+  const paddleocr = model?.library === 'paddleocr';
   let hasWeights = false;
   let incomplete = false;
   const walk = (directory: string) => {
@@ -56,10 +57,12 @@ export function isModelFullyDownloaded(
     }
   };
   try {
-    const config = fs.statSync(
-      path.join(modelPath, diarization ? 'config.yaml' : 'config.json'),
-    );
-    if (!config.isFile() || config.size === 0) return false;
+    if (!paddleocr) {
+      const config = fs.statSync(
+        path.join(modelPath, diarization ? 'config.yaml' : 'config.json'),
+      );
+      if (!config.isFile() || config.size === 0) return false;
+    }
     for (const file of model?.requiredFiles || []) {
       const info = fs.statSync(path.join(modelPath, file));
       if (!info.isFile() || info.size === 0) return false;
@@ -74,7 +77,7 @@ export function isModelFullyDownloaded(
       }
     }
     walk(modelPath);
-    return (diarization || hasWeights) && !incomplete;
+    return (diarization || paddleocr || hasWeights) && !incomplete;
   } catch {
     return false;
   }

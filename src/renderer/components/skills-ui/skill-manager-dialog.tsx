@@ -57,6 +57,13 @@ import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { FileInfo } from '@/types/common';
 import { SkillSummary, useSkillGroupName } from './skill-metadata';
+import { Label } from '@/renderer/components/ui/label';
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from '@/renderer/components/ui/radio-group';
+
+type SkillImportMode = 'skills' | 'project';
 
 const SEARCH_HISTORY_KEY = 'skill-import-search-history';
 const MAX_HISTORY = 5;
@@ -210,6 +217,7 @@ function AddSkillTab({
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importMode, setImportMode] = useState<SkillImportMode>('skills');
   const [searchHistory, setSearchHistory] =
     useState<string[]>(loadSearchHistory);
   const [showHistory, setShowHistory] = useState(false);
@@ -233,6 +241,7 @@ function AddSkillTab({
     setSelectedSkills([]);
     setGitUrl('');
     setDroppedFiles([]);
+    setImportMode('skills');
   }, []);
 
   const addToHistory = useCallback((url: string) => {
@@ -279,6 +288,7 @@ function AddSkillTab({
     setSelectedSkills([]);
     const result = await window.electron.tools.previewGitSkill({
       gitUrl,
+      importMode,
     });
     if (result.success) {
       setSkills(result.skills);
@@ -305,6 +315,7 @@ function AddSkillTab({
           repo_or_url: gitUrl,
           selectedSkills: [],
           path: importPath,
+          importMode,
         });
         if (result && !result.success) throw new Error(result.error);
       } else if (selectedSkills.length > 0) {
@@ -312,6 +323,7 @@ function AddSkillTab({
           repo_or_url: gitUrl,
           selectedSkills,
           path: importPath,
+          importMode,
         });
         if (result && !result.success) throw new Error(result.error);
       }
@@ -399,6 +411,38 @@ function AddSkillTab({
           ))}
         </div>
       )}
+
+      <RadioGroup
+        value={importMode}
+        onValueChange={(value) => {
+          if (value !== 'skills' && value !== 'project') return;
+          setImportMode(value);
+          setSkills([]);
+          setSelectedSkills([]);
+        }}
+        className="flex flex-wrap gap-4"
+      >
+        <div className="flex items-center gap-2">
+          <RadioGroupItem id="manager-import-by-skill" value="skills" />
+          <Label htmlFor="manager-import-by-skill" className="cursor-pointer">
+            {t('tools.import_by_skill')}
+          </Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <RadioGroupItem id="manager-import-whole-project" value="project" />
+          <Label
+            htmlFor="manager-import-whole-project"
+            className="cursor-pointer"
+          >
+            {t('tools.import_whole_project')}
+          </Label>
+        </div>
+      </RadioGroup>
+      <p className="text-xs text-muted-foreground">
+        {importMode === 'project'
+          ? t('tools.import_whole_project_hint')
+          : t('tools.import_by_skill_hint')}
+      </p>
 
       <div className="relative" ref={historyRef}>
         <InputGroup>

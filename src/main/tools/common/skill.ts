@@ -13,18 +13,23 @@ import fg from 'fast-glob';
 import { isString } from '@/utils/is';
 import unzipper from 'unzipper';
 import os from 'os';
-import { getSkills } from '@/main/utils/skills';
+import { getWorkspaceSkills } from '@/main/utils/skills';
 import { getDataPath } from '@/main/utils';
 import { Tools } from '@/entities/tools';
 import { readSkillPackageMetadata } from '@/main/utils/skill-metadata';
+import { discoverSkillDirectories } from '@/main/utils/skill-discovery';
 
 export interface SkillToolParams extends BaseToolParams {
-  skills: SkillInfo[] | string[];
+  /** Skill ids the agent may launch; omitted means every globally enabled skill. */
+  skills?: string[];
+  /** Whether skills found in the thread workspace may be launched. */
+  workspaceSkills?: boolean;
 }
 
-export class Skill extends BaseTool {
+export class Skill extends BaseTool<SkillToolParams> {
   static readonly toolName = 'Skill';
   id: string = 'Skill';
+  displayDescription = 'skill_id';
   description = `Execute a skill within the main conversation
 
 When users ask you to perform tasks, check if any of the available skills match. Skills provide specialized capabilities and domain knowledge.
@@ -126,43 +131,39 @@ ${_skills
       _skillId = `${ToolType.SKILL}:${skill_id}`;
     }
     const lookupSkillId = Skill.normalizeAimeChatDocsSkillId(_skillId);
+    const candidateIds = [lookupSkillId, `${ToolType.SKILL}:local:${skill_id}`];
+    const allowedSkillIds =
+      this.config?.skills ??
+      (
+        await toolsManager.toolsRepository.find({
+          where: { type: ToolType.SKILL, isActive: true },
+        })
+      ).map((tool) => tool.id);
 
     const workspace = requestContext.get('workspace' as never);
-    let skillInfo;
-    if (
-      workspace &&
-      fs.existsSync(workspace) &&
-      fs.statSync(workspace).isDirectory()
-    ) {
-      const skillsPaths = [path.join(workspace, '.aime-chat', 'skills'), path.join(workspace, 'skills'), path.join(workspace, '.agents', 'skills')];
-      for (const skillsPath of skillsPaths) {
-        if (fs.existsSync(skillsPath) && fs.statSync(skillsPath).isDirectory()) {
-          const skills = await getSkills(skillsPath);
-          for (const skill of skills) {
-            if (skill.id === lookupSkillId || skill.id === `${ToolType.SKILL}:local:${skill_id}`) {
-              skillInfo = skill;
-            }
-          }
-        }
-      }
-    }
+    let skillInfo:
+      | { id: string; path?: string; content?: string; skillmd?: string }
+      | undefined = (await getWorkspaceSkills(workspace)).find(
+      (skill) =>
+        candidateIds.includes(skill.id) &&
+        (this.config?.workspaceSkills !== false ||
+          allowedSkillIds.includes(skill.id)),
+    );
     if (!skillInfo) {
-      skillInfo = await skillManager.getSkill(
-        lookupSkillId as `${ToolType.SKILL}: ${string}`,
-      );
-      if (!skillInfo) {
+      const skillId = candidateIds.find((id) => allowedSkillIds.includes(id));
+      if (skillId) {
         skillInfo = await skillManager.getSkill(
-          `${ToolType.SKILL}:local:${skill_id}` as `${ToolType.SKILL}: ${string}`,
+          skillId as `${ToolType.SKILL}:${string}`,
         );
       }
     }
-    const skillsLoaded = requestContext?.get('skillsLoaded' as never) ?? [];
-    requestContext.set(
-      'skillsLoaded' as never,
-      [...new Set([...skillsLoaded, lookupSkillId])] as never,
-    );
 
     if (skillInfo) {
+      const skillsLoaded = requestContext?.get('skillsLoaded' as never) ?? [];
+      requestContext.set(
+        'skillsLoaded' as never,
+        [...new Set([...skillsLoaded, lookupSkillId])] as never,
+      );
       return `<system-reminder> Launching : \`${skillInfo.id}\`</system-reminder>
 Base directory for this skill: ${skillInfo.path}
 
@@ -203,7 +204,8 @@ export class SkillManager {
           ),
         source: tool.value?.source,
         repo: tool.value?.repo,
-        autoLoad: tool.autoLoad ?? false,
+        installMode: tool.value?.installMode,
+        projectRoot: tool.value?.projectRoot,
       };
     });
   }
@@ -217,15 +219,11 @@ export class SkillManager {
       return [];
     }
     const skillList: SkillInfo[] = [];
+    const discovered = await discoverSkillDirectories(skillsPath);
 
-    const mds = await fg('**/SKILL.md', {
-      cwd: skillsPath,
-      absolute: true,
-    });
-
-    for (const md of mds) {
-      const skillName = path.basename(path.dirname(md));
-      const skillPath = path.dirname(md);
+    for (const discoveredSkill of discovered) {
+      const skillName = discoveredSkill.name;
+      const skillPath = discoveredSkill.path;
       const metadata = await readSkillPackageMetadata(skillPath);
       delete metadata.content;
       const skill = {
@@ -234,6 +232,8 @@ export class SkillManager {
         name: metadata.name || skillName,
         description: metadata.description || '',
         path: skillPath,
+        installMode: discoveredSkill.projectRoot ? 'project' : undefined,
+        projectRoot: discoveredSkill.projectRoot,
       } as SkillInfo;
       let localSkill: Tools | undefined = await toolsManager.toolsRepository.findOne({
         where: {
@@ -250,6 +250,12 @@ export class SkillManager {
       localSkill.value = {
         ...localSkill.value,
         path: skill.path,
+        installMode:
+          discoveredSkill.projectRoot
+            ? 'project'
+            : localSkill.value?.installMode,
+        projectRoot:
+          discoveredSkill.projectRoot || localSkill.value?.projectRoot,
       };
       await toolsManager.toolsRepository.save(localSkill);
 
@@ -379,9 +385,10 @@ export class SkillManager {
           path: skillPath,
           source: source,
           repo,
+          installMode: localSkill.value?.installMode,
+          projectRoot: localSkill.value?.projectRoot,
           type: ToolType.SKILL,
           isActive: localSkill.isActive,
-          autoLoad: localSkill.autoLoad ?? false,
         };
       } catch (err) {
         console.error(`Error reading skill file: ${err}`);
@@ -393,9 +400,10 @@ export class SkillManager {
           path: skillPath,
           source,
           repo,
+          installMode: localSkill.value?.installMode,
+          projectRoot: localSkill.value?.projectRoot,
           type: ToolType.SKILL,
           isActive: localSkill.isActive,
-          autoLoad: localSkill.autoLoad ?? false,
         };
       }
     }
@@ -414,12 +422,15 @@ export class SkillManager {
           type: ToolType.SKILL,
         },
       });
-      const skillPath = path.join(
-        app.getPath('userData'),
-        'skills',
-        localSkill.id.split(':')[1],
-      );
-      if (fs.existsSync(skillPath)) {
+      const skillPath =
+        localSkill.value?.projectRoot ||
+        localSkill.value?.path ||
+        path.join(
+          app.getPath('userData'),
+          'skills',
+          localSkill.id.split(':').pop() as string,
+        );
+      if (skillPath && fs.existsSync(skillPath)) {
         await fs.promises.rm(skillPath, { recursive: true });
       }
       // await toolsManager.toolsRepository.delete(id);
@@ -464,18 +475,16 @@ ${content}`;
           .on('error', reject);
       });
 
-      // 查找 SKILL.md 文件（兼容大小写）
-      const files = await fg('**/skill.md', {
-        cwd: tempDir,
-        caseSensitiveMatch: false,
-        absolute: true,
-      });
-
-      if (files.length !== 1) {
-        throw new Error('SKILL.md not found in the zip file');
+      const discovered = await discoverSkillDirectories(tempDir);
+      if (discovered.length !== 1) {
+        throw new Error(
+          discovered.length === 0
+            ? 'SKILL.md not found in the zip file'
+            : 'Zip file contains multiple skills',
+        );
       }
 
-      const sourcePath = path.dirname(files[0]);
+      const sourcePath = discovered[0].path;
       const metadata = await readSkillPackageMetadata(sourcePath);
       delete metadata.content;
       if (savePath) {

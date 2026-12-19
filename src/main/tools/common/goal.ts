@@ -9,6 +9,7 @@ import BaseToolkit, { BaseToolkitParams } from '../base-toolkit';
 export class CreateGoal extends BaseTool {
   static readonly toolName = 'CreateGoal';
   id: string = 'CreateGoal';
+  displayDescription = 'objective';
   description = `Create a goal only when explicitly requested by the user or system/developer instructions; do not infer goals from ordinary tasks.
 Set token_budget only when an explicit token budget is requested. Fails if a goal exists; use update_goal only for status.`;
   inputSchema = z.object({
@@ -42,6 +43,7 @@ Set token_budget only when an explicit token budget is requested. Fails if a goa
 export class UpdateGoal extends BaseTool {
   static readonly toolName = 'UpdateGoal';
   id: string = 'UpdateGoal';
+  displayDescription = 'status';
   description = `Update the existing goal.
 Use this tool only to mark the goal achieved or genuinely blocked.
 Set status to \`complete\` only when the objective has actually been achieved and no required work remains.
@@ -82,6 +84,7 @@ When marking a budgeted goal achieved with status \`complete\`, report the final
 export class GetGoal extends BaseTool {
   static readonly toolName = 'GetGoal';
   id: string = 'GetGoal';
+  displayDescription = undefined;
   description = `Get the current goal for this thread, including status, budgets, token and elapsed-time usage, and remaining token budget.`;
   inputSchema = z.object({});
   isHidden = true;
@@ -109,6 +112,7 @@ export class GoalToolkit extends BaseToolkit {
   static readonly toolName = 'GoalToolkit';
   id: string = 'GoalToolkit';
   description = '';
+  isHidden = true;
 
   constructor(params?: BaseToolkitParams) {
     const listConfig = params?.[GetGoal.toolName];

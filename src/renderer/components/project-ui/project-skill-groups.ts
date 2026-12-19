@@ -33,7 +33,10 @@ export function groupProjectSkills(
             .slice(rootPath.length)
             .split('/')
             .filter(Boolean);
-          if (segments.length > 1) {
+          if (segments.length >= 3) {
+            groupName = `${segments[0]}/${segments[1]}`;
+            groupKey = `${root}/${groupName}`;
+          } else if (segments.length > 1) {
             [groupName] = segments;
             groupKey = `${root}/${groupName}`;
           }

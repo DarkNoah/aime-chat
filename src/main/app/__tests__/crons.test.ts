@@ -11,7 +11,6 @@ describe('resolveCronRunThread', () => {
   const createOptions = {
     model: 'test-model',
     agentId: 'test-agent',
-    tools: ['tool-a'],
     subAgents: ['agent-a'],
     resourceId: 'project:project-a',
     cronId: 'cron-a',
@@ -72,7 +71,6 @@ describe('buildCronThreadCreateOptions', () => {
       submitOptions: {
         model: 'test-model',
         agentId: 'test-agent',
-        tools: ['tool-a'],
         subAgents: ['agent-a'],
       },
     });
@@ -80,7 +78,6 @@ describe('buildCronThreadCreateOptions', () => {
     expect(options).toEqual({
       model: 'test-model',
       agentId: 'test-agent',
-      tools: ['tool-a'],
       subAgents: ['agent-a'],
       resourceId: 'project:project-a',
       cronId: 'cron-a',

@@ -20,7 +20,7 @@ import {
   useSkillDisplayName,
   useSkillGroupName,
 } from '@/renderer/components/skills-ui/skill-metadata';
-import { Agent } from '@/types/agent';
+import { Agent, AgentToolMode } from '@/types/agent';
 import { Tool } from '@/types/tool';
 import {
   agentDetailPath,
@@ -144,7 +144,10 @@ export function AgentCard({
   onChat: () => void;
 }) {
   const { t } = useTranslation();
-  const toolCount = agent.tools?.length ?? 0;
+  const toolSummary =
+    agent.toolMode === AgentToolMode.CUSTOM
+      ? t('tools_hub.tool_count', { count: agent.tools?.length ?? 0 })
+      : t('tools_hub.agent.tool_mode_inherit');
   const subAgentCount = agent.subAgents?.length ?? 0;
 
   return (
@@ -168,7 +171,7 @@ export function AgentCard({
         <>
           <span className="inline-flex items-center gap-1">
             <IconTool className="size-3.5" aria-hidden="true" />
-            {t('tools_hub.tool_count', { count: toolCount })}
+            {toolSummary}
           </span>
           {subAgentCount > 0 ? (
             <span className="inline-flex items-center gap-1">
@@ -305,16 +308,12 @@ export function SkillCard({
       }
       meta={
         <>
-          {skill.autoLoad ? (
-            <StatusIndicator tone="positive" label={t('tools.auto_load')} />
-          ) : (
-            <StatusIndicator
-              tone={skill.isActive ? 'positive' : 'neutral'}
-              label={
-                skill.isActive ? t('tools_hub.enabled') : t('tools_hub.disabled')
-              }
-            />
-          )}
+          <StatusIndicator
+            tone={skill.isActive ? 'positive' : 'neutral'}
+            label={
+              skill.isActive ? t('tools_hub.enabled') : t('tools_hub.disabled')
+            }
+          />
           {showGroup && skill.repo ? (
             <span className="inline-flex min-w-0 items-center gap-1">
               <IconBrandGithub className="size-3.5 shrink-0" aria-hidden="true" />
@@ -340,28 +339,15 @@ export function SkillCard({
 export function SkillGroupSummary({ skills }: { skills: Tool[] }) {
   const { t } = useTranslation();
   const activeCount = skills.filter((skill) => skill.isActive).length;
-  const autoLoadCount = skills.filter((skill) => skill.autoLoad).length;
 
   return (
-    <>
-      <StatusIndicator
-        tone={activeCount > 0 ? 'positive' : 'neutral'}
-        label={t('tools_hub.group_active', {
-          active: activeCount,
-          count: skills.length,
-        })}
-      />
-      {autoLoadCount > 0 ? (
-        <span>
-          {autoLoadCount === skills.length
-            ? t('tools.auto_load_all')
-            : t('tools.auto_load_partial', {
-              count: autoLoadCount,
-              total: skills.length,
-            })}
-        </span>
-      ) : null}
-    </>
+    <StatusIndicator
+      tone={activeCount > 0 ? 'positive' : 'neutral'}
+      label={t('tools_hub.group_active', {
+        active: activeCount,
+        count: skills.length,
+      })}
+    />
   );
 }
 

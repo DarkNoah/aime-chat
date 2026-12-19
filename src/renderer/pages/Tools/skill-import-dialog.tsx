@@ -35,6 +35,13 @@ import {
   Item,
   ItemContent,
 } from '@/renderer/components/ui/item';
+import { Label } from '@/renderer/components/ui/label';
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from '@/renderer/components/ui/radio-group';
+
+type SkillImportMode = 'skills' | 'project';
 
 const SEARCH_HISTORY_KEY = 'skill-import-search-history';
 const MAX_HISTORY = 5;
@@ -82,9 +89,9 @@ export function SkillImportDialog({
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [selectedGitUrl, setSelectedGitUrl] = useState<string>('');
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
-  const [autoLoad, setAutoLoad] = useState(true);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importMode, setImportMode] = useState<SkillImportMode>('skills');
   const [searchHistory, setSearchHistory] =
     useState<string[]>(loadSearchHistory);
   const [showHistory, setShowHistory] = useState(false);
@@ -134,7 +141,7 @@ export function SkillImportDialog({
     setSelectedSkills([]);
     setGitUrl('');
     setDroppedFiles([]);
-    setAutoLoad(true);
+    setImportMode('skills');
   };
   const handleDragOver = useCallback((e: DragEvent) => {
     e.preventDefault();
@@ -182,14 +189,13 @@ export function SkillImportDialog({
         const result = await window.electron.tools.importSkills({
           files: droppedFiles.map((x) => x.path),
           path: importPath,
-          autoLoad,
         });
       } else if (isDirectSkillUrl(gitUrl)) {
         const result = await window.electron.tools.importSkills({
           repo_or_url: gitUrl,
           selectedSkills: [],
           path: importPath,
-          autoLoad,
+          importMode,
         });
         if (result && !result.success) {
           throw new Error(result.error);
@@ -199,7 +205,7 @@ export function SkillImportDialog({
           repo_or_url: gitUrl,
           selectedSkills,
           path: importPath,
-          autoLoad,
+          importMode,
         });
       }
 
@@ -223,6 +229,7 @@ export function SkillImportDialog({
     setSelectedSkills([]);
     const result = await window.electron.tools.previewGitSkill({
       gitUrl,
+      importMode,
     });
     if (result.success) {
       setSelectedGitUrl(result.repoUrl);
@@ -283,23 +290,37 @@ export function SkillImportDialog({
         <small className="text-muted-foreground text-sm">
           {t('tools.import_skill_tips')}
         </small>
-        {!importPath && (
-          <div className="flex items-start gap-3 rounded-md border p-3">
-            <Checkbox
-              aria-label={t('tools.import_skill_auto_load')}
-              checked={autoLoad}
-              onCheckedChange={(checked) => setAutoLoad(checked === true)}
-            />
-            <span className="flex flex-col gap-1">
-              <span className="text-sm font-medium">
-                {t('tools.import_skill_auto_load')}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t('tools.auto_load_hint')}
-              </span>
-            </span>
+        <RadioGroup
+          value={importMode}
+          onValueChange={(value) => {
+            if (value !== 'skills' && value !== 'project') return;
+            setImportMode(value);
+            setSkills([]);
+            setSelectedSkills([]);
+          }}
+          className="flex flex-wrap gap-4"
+        >
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="skill-import-by-skill" value="skills" />
+            <Label htmlFor="skill-import-by-skill" className="cursor-pointer">
+              {t('tools.import_by_skill')}
+            </Label>
           </div>
-        )}
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="skill-import-whole-project" value="project" />
+            <Label
+              htmlFor="skill-import-whole-project"
+              className="cursor-pointer"
+            >
+              {t('tools.import_whole_project')}
+            </Label>
+          </div>
+        </RadioGroup>
+        <small className="text-muted-foreground text-sm">
+          {importMode === 'project'
+            ? t('tools.import_whole_project_hint')
+            : t('tools.import_by_skill_hint')}
+        </small>
         <div className="relative" ref={historyRef}>
           <InputGroup>
             <InputGroupInput

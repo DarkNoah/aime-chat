@@ -13,11 +13,6 @@ import {
   SourcesTrigger,
 } from '../ai-elements/sources';
 import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '../ai-elements/reasoning';
-import {
   Message,
   MessageAction,
   MessageActions,
@@ -95,20 +90,7 @@ export const ChatConversation = React.forwardRef<
                       </Sources>
                     )}
                   {message?.parts?.map((part, i) => {
-                    if (part.type === 'reasoning' && part.text.trim())
-                      return (
-                        <Reasoning
-                          key={`${message.id}-${i}`}
-                          className="w-fit"
-                          defaultOpen={false}
-                          isStreaming={part.state === 'streaming'}
-                        >
-                          <ReasoningTrigger />
-                          <ReasoningContent className="whitespace-pre-wrap">
-                            {part.text}
-                          </ReasoningContent>
-                        </Reasoning>
-                      );
+                    if (part.type === 'reasoning') return null;
                     else if (part.type === 'text' && part.text.trim()) {
                       return (
                         <Fragment key={`${message.id}-${i}`}>

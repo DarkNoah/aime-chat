@@ -4,6 +4,10 @@ import type { ChatSubmitOptions, ThreadState } from '@/types/chat';
 import type { PromptInputMessage } from '../components/ai-elements/prompt-input';
 import { IpcChatTransport } from '../pages/chat/ipc-chat-transport';
 import { useThreadStore } from '../store/use-thread-store';
+import {
+  applyInjectedUserMessages,
+  type InjectedUserMessageSplit,
+} from './apply-injected-user-messages';
 
 type Session = { chat: Chat<UIMessage>; syncFromSdk: boolean; key: number };
 type ThreadRuntime = {
@@ -13,6 +17,13 @@ type ThreadRuntime = {
   lifecycle: number;
   messagesVersion: number;
   running?: boolean;
+  injectedUserMessages: InjectedUserMessageSplit[];
+  injectionsVersion: number;
+  displayCache?: {
+    sdk: UIMessage[];
+    version: number;
+    messages: UIMessage[];
+  };
 };
 
 type RuntimeEvents = {
@@ -44,7 +55,13 @@ export class ChatRuntime {
     if (!threadId) throw new Error('缺少线程 ID');
     let runtime = this.threads.get(threadId);
     if (!runtime) {
-      runtime = { queue: Promise.resolve(), lifecycle: 0, messagesVersion: 0 };
+      runtime = {
+        queue: Promise.resolve(),
+        lifecycle: 0,
+        messagesVersion: 0,
+        injectedUserMessages: [],
+        injectionsVersion: 0,
+      };
       this.threads.set(threadId, runtime);
     }
     return runtime;
@@ -149,6 +166,9 @@ export class ChatRuntime {
           if (data.type === 'data-thread-changed') {
             this.threadChanged(threadId, data.data).catch(this.reportError);
           }
+          if (data.type === 'data-user-message-injected') {
+            this.recordInjectedUserMessage(threadId, data.data);
+          }
         },
         onError: (error) => {
           if (!this.isCurrent(threadId, runtime)) return;
@@ -189,19 +209,85 @@ export class ChatRuntime {
     if (!thread) return;
     let status = runtime.running ? 'streaming' : chat.status;
     if (chat.error) status = 'error';
+    const displayMessages = this.getDisplayMessages(runtime, chat.messages);
     if (
-      thread.messages === chat.messages &&
+      thread.messages === displayMessages &&
       thread.status === status &&
       thread.error === chat.error
     )
       return;
-    if (thread.messages !== chat.messages) runtime.messagesVersion += 1;
+    if (thread.messages !== displayMessages) runtime.messagesVersion += 1;
     store.updateThreadState(threadId, {
-      messages: chat.messages,
+      messages: displayMessages,
       status,
       error: chat.error,
     });
   };
+
+  private getDisplayMessages(runtime: ThreadRuntime, sdkMessages: UIMessage[]) {
+    if (!runtime.injectedUserMessages.length) return sdkMessages;
+    const cache = runtime.displayCache;
+    if (
+      cache &&
+      cache.sdk === sdkMessages &&
+      cache.version === runtime.injectionsVersion
+    ) {
+      return cache.messages;
+    }
+    const messages = applyInjectedUserMessages(
+      sdkMessages,
+      runtime.injectedUserMessages,
+    );
+    runtime.displayCache = {
+      sdk: sdkMessages,
+      version: runtime.injectionsVersion,
+      messages,
+    };
+    return messages;
+  }
+
+  private clearInjectedUserMessages(runtime: ThreadRuntime) {
+    runtime.injectedUserMessages = [];
+    runtime.injectionsVersion += 1;
+    runtime.displayCache = undefined;
+  }
+
+  private recordInjectedUserMessage(threadId: string, data: any) {
+    const runtime = this.threads.get(threadId);
+    const chat = runtime?.session?.chat;
+    const message = data?.message as UIMessage | undefined;
+    if (
+      !runtime ||
+      !chat ||
+      !this.isCurrent(threadId, runtime) ||
+      !message?.id ||
+      message.role !== 'user'
+    ) {
+      return;
+    }
+    if (
+      runtime.injectedUserMessages.some((item) => item.message.id === message.id)
+    ) {
+      return;
+    }
+
+    const lastMessage = chat.messages[chat.messages.length - 1];
+    runtime.injectedUserMessages = [
+      ...runtime.injectedUserMessages,
+      {
+        message,
+        assistantMessageId:
+          lastMessage?.role === 'assistant' ? lastMessage.id : undefined,
+        assistantPartCount:
+          lastMessage?.role === 'assistant' ? lastMessage.parts.length : 0,
+      },
+    ];
+    runtime.injectionsVersion += 1;
+    runtime.displayCache = undefined;
+    if (runtime.session?.syncFromSdk) {
+      this.syncSession(threadId, chat);
+    }
+  }
 
   sendMessage = async (
     threadId: string,
@@ -224,6 +310,7 @@ export class ChatRuntime {
     runtime.lifecycle += 1;
     runtime.messagesVersion += 1;
     runtime.running = undefined;
+    this.clearInjectedUserMessages(runtime);
     runtime.session.syncFromSdk = true;
     // A closing stream may still have buffered SDK writes after Finish.
     chat.messages =
@@ -249,6 +336,7 @@ export class ChatRuntime {
   setMessages = async (threadId: string, messages: UIMessage[]) => {
     const runtime = this.runtime(threadId);
     runtime.messagesVersion += 1;
+    this.clearInjectedUserMessages(runtime);
     const version = runtime.messagesVersion;
     if (!useThreadStore.getState().threadStates[threadId])
       await this.ensureThread(threadId, false);
@@ -347,6 +435,7 @@ export class ChatRuntime {
     runtime.messagesVersion += 1;
     const { lifecycle } = runtime;
     runtime.running = false;
+    this.clearInjectedUserMessages(runtime);
     // The persisted final snapshot takes ownership from a closing local stream.
     if (runtime.session) runtime.session.syncFromSdk = false;
     return this.enqueue(threadId, async () => {

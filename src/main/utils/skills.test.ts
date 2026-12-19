@@ -48,6 +48,25 @@ describe('workspace skill discovery', () => {
     ]);
   });
 
+  it('loads nested GitHub skills even when skills.json exists', async () => {
+    const directory = path.join(workspace, 'owner', 'repo', 'review');
+    await writeSkill(directory);
+    await fs.writeFile(path.join(workspace, 'skills.json'), JSON.stringify([
+      {
+        id: 'skill:local:review',
+        name: 'owner/repo/review',
+        source: 'https://github.com/owner/repo',
+      },
+    ]));
+    expect(await getSkills(workspace)).toEqual([
+      expect.objectContaining({
+        id: 'skill:local:review',
+        path: directory,
+        source: 'https://github.com/owner/repo',
+      }),
+    ]);
+  });
+
   it('handles workspace paths containing glob characters', async () => {
     const root = path.join(workspace, '[project]', 'skills');
     await writeSkill(path.join(root, 'review'));

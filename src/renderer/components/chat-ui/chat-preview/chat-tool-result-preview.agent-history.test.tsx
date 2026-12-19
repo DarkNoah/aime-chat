@@ -25,6 +25,10 @@ jest.mock('./chat-tool-bash-preview', () => ({
   ChatToolBashPreview: () => null,
 }));
 
+jest.mock('./chat-tool-exec-preview', () => ({
+  ChatToolExecPreview: () => null,
+}));
+
 jest.mock('./chat-tool-agent-history-preview', () => ({
   ChatToolAgentHistoryPreview: ({ toolCallId }: { toolCallId: string }) => (
     <div data-testid="agent-history-preview">{toolCallId}</div>

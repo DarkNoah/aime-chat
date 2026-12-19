@@ -15,7 +15,7 @@ export async function recognizeWithSystemOcr(
 ) {
   if (!isSystemOcrSupported()) {
     throw new Error(
-      `System OCR is not supported on ${process.platform}. Use RapidOCR or another OCR provider instead.`,
+      `System OCR is not supported on ${process.platform}. Use PP-OCRv6 or another OCR provider instead.`,
     );
   }
 

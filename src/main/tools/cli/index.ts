@@ -14,6 +14,7 @@ export interface AimeChatCliParams extends BaseToolParams {
 export class AimeChatCli extends BaseTool<BaseToolParams> {
   static readonly toolName = 'AimeChatCli';
   id: string = 'AimeChatCli';
+  displayDescription = 'command';
   description = `
 
 Commands:

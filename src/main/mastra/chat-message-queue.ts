@@ -19,7 +19,7 @@ export type ChatMessageQueueEnqueueStatus = 'queued' | 'updated' | 'duplicate';
 
 export function resolveChatMessageInjectionMode(
   input: Pick<PendingChatMessageInput, 'injectionMode' | 'immediate'>,
-  fallback: ChatMessageInjectionMode = 'after-session',
+  fallback: ChatMessageInjectionMode = 'immediate',
 ): ChatMessageInjectionMode {
   if (input.injectionMode) return input.injectionMode;
   if (input.immediate !== undefined) {

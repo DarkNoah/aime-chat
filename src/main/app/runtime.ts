@@ -31,7 +31,6 @@ import {
   withCodeExecutionPackageCache,
   pausePackageCacheWarmup,
 } from '../tools/code/python-package-cache';
-import { getAgentBrowserVersionCommand, getManagedAgentBrowserEntry } from './agent-browser-runtime';
 import { beginRuntimeMigration } from './runtime-maintenance';
 import { cleanupRuntimeSource, migrateRuntimeFiles, RuntimeMigrationReceipt, validateMigrationDestination } from './runtime-migration';
 import { prepareRuntimeVerification, verifyMigratedRuntime } from './runtime-migration-health';
@@ -85,12 +84,6 @@ export const qwenAudio: RuntimeInfo['qwenAudio'] = {
   installed: false,
   path: undefined,
   dir: undefined,
-  version: undefined,
-};
-
-export const agentBrowser: RuntimeInfo['agentBrowser'] = {
-  status: 'not_installed' as 'installed' | 'not_installed' | 'installing',
-  installed: false,
   version: undefined,
 };
 
@@ -479,8 +472,7 @@ export async function getNodeRuntime(refresh = false) {
     return resetNodeRuntimeState();
   }
 
-  // Node is only "truly usable" if npm is available too: several runtimes
-  // (e.g. agent-browser) install via `npm install -g`.
+  // Node is only "truly usable" if npm is available too.
   const npmResult = await runCommand('npm --version', {
     timeout: 1000 * 15,
   });
@@ -1167,76 +1159,13 @@ export async function uninstallQwenAudioRuntime() {
   qwenAudio.version = undefined;
 }
 
-
-export async function installAgentBrowserRuntime() {
-  const nodeRuntime = await getNodeRuntime(true);
-  if (nodeRuntime.status !== 'installed') {
-    throw new Error('Node Runtime is not installed');
-  }
-  if (agentBrowser.status === 'installing') {
-    return;
-  }
-  agentBrowser.status = 'installing';
-  //let success = false;
-  try {
-    const directory = path.join(getRuntimeDirectory(), 'agent-browser');
-    await fs.promises.mkdir(directory, { recursive: true });
-    const result = await runCommand(`npm install --prefix "${directory}" agent-browser`)
-    if (result.code === 0) {
-      const resultVersion = await runCommand(getAgentBrowserVersionCommand());
-      // Browser pages use Electron's Chromium; no separate browser download.
-      if (resultVersion.code !== 0) {
-        throw new Error('Failed to initialize Agent Browser Runtime');
-      }
-      agentBrowser.status = 'installed';
-      agentBrowser.installed = true;
-      agentBrowser.version = resultVersion.stdout.trim().split(' ')[1];
-      appManager.toast('Agent Browser Runtime installed successfully', { type: 'success' });
-      return agentBrowser;
-    }
-  } catch {
-    appManager.toast('Failed to install Agent Browser Runtime', { type: 'error' });
-    //success = false;
-  }
-  agentBrowser.status = 'not_installed';
-  agentBrowser.installed = false;
-  agentBrowser.version = undefined;
-  return agentBrowser;
-}
-
-export async function uninstallAgentBrowserRuntime() {
-  if (fs.existsSync(getManagedAgentBrowserEntry())) {
-    await fs.promises.rm(path.join(getRuntimeDirectory(), 'agent-browser'), { recursive: true, force: true });
-  } else {
-    const result = await runCommand(`npm uninstall -g agent-browser`);
-    if (result.code !== 0) {
-      throw new Error(result.stderr || result.stdout || 'Failed to uninstall Agent Browser Runtime');
-    }
-  }
-  agentBrowser.status = 'not_installed';
-  agentBrowser.installed = false;
-  agentBrowser.version = undefined;
-  return agentBrowser;
-}
-
-export async function getAgentBrowserRuntime(refresh = false) {
-  if (agentBrowser.status === 'installing' || refresh == false) {
-    return agentBrowser;
-  }
-
-  const result = await runCommand(getAgentBrowserVersionCommand(), {
-    timeout: 1000 * 5,
+export async function removeObsoleteAgentBrowserRuntime(
+  directory = getRuntimeDirectory(),
+) {
+  await fs.promises.rm(path.join(directory, 'agent-browser'), {
+    recursive: true,
+    force: true,
   });
-  if (result.code === 0) {
-    agentBrowser.status = 'installed';
-    agentBrowser.installed = true;
-    agentBrowser.version = result.stdout.trim().split(' ')[1];
-    return agentBrowser;
-  }
-  agentBrowser.status = 'not_installed';
-  agentBrowser.installed = false;
-  agentBrowser.version = undefined;
-  return agentBrowser;
 }
 
 const runtimeDefinitions: Record<
@@ -1284,13 +1213,6 @@ const runtimeDefinitions: Record<
     install: installQwenAudioRuntime,
     uninstall: uninstallQwenAudioRuntime,
   },
-  agentBrowser: {
-    name: 'Agent Browser',
-    dependencies: ['node'],
-    get: getAgentBrowserRuntime,
-    install: installAgentBrowserRuntime,
-    uninstall: uninstallAgentBrowserRuntime,
-  },
 };
 
 function runtimeError(message: string, status = 500) {
@@ -1331,7 +1253,7 @@ export class RuntimeManager extends BaseManager {
         !this.operation &&
         !this.changingDirectory &&
         !this.migrationReceipt &&
-        ![uv, bun, node, paddleOcr, qwenAudio, agentBrowser].some(
+        ![uv, bun, node, paddleOcr, qwenAudio].some(
           (runtime) => runtime.status === 'installing',
         ) &&
         !hasManagedRuntime(),
@@ -1348,7 +1270,7 @@ export class RuntimeManager extends BaseManager {
     }
     if (
       this.operation ||
-      [uv, bun, node, paddleOcr, qwenAudio, agentBrowser].some(
+      [uv, bun, node, paddleOcr, qwenAudio].some(
         (runtime) => runtime.status === 'installing',
       )
     ) {
@@ -1388,7 +1310,7 @@ export class RuntimeManager extends BaseManager {
     // A status read must not probe half-removed environments or reset an
     // installer's state. Mutations verify their target before releasing this lock.
     if (!refresh || this.operation || this.changingDirectory)
-      return { uv, bun, node, paddleOcr, qwenAudio, agentBrowser };
+      return { uv, bun, node, paddleOcr, qwenAudio };
     if (!this.refreshing) {
       this.refreshing = this.refreshRuntimeInfo().finally(() => {
         this.refreshing = undefined;
@@ -1409,7 +1331,7 @@ export class RuntimeManager extends BaseManager {
     if (
       this.operation ||
       this.changingDirectory ||
-      [uv, bun, node, paddleOcr, qwenAudio, agentBrowser].some(
+      [uv, bun, node, paddleOcr, qwenAudio].some(
         (runtime) => runtime.status === 'installing',
       )
     ) {
@@ -1470,33 +1392,12 @@ export class RuntimeManager extends BaseManager {
       if (!this.migrationReceipt) {
         const source = getRuntimeDirectory();
         this.migration = { destination, phase: 'downloading' };
-        let globalAgentBrowser: string | undefined;
-        if (!fs.existsSync(getManagedAgentBrowserEntry())) {
-          const probe = await runShellCommand('agent-browser -V', {
-            timeout: 10_000,
-            allowDuringRuntimeMigration: true,
-          });
-          if (probe.code === 0) {
-            const globalRoot = (await run('npm root -g'))
-              .trim()
-              .split('\n')
-              .pop()!;
-            globalAgentBrowser = path.join(globalRoot, 'agent-browser');
-            if (
-              !fs.existsSync(
-                path.join(globalAgentBrowser, 'bin', 'agent-browser.js'),
-              )
-            )
-              throw new Error('RUNTIME_MIGRATION_VERIFY_FAILED');
-          }
-        }
         const verification = await prepareRuntimeVerification(
-          source, destination, run, globalAgentBrowser,
+          source, destination, run,
         );
         await migrateRuntimeFiles({
           source,
           destination,
-          globalAgentBrowser,
           ...verification,
           progress: (phase) => {
             this.migration = { destination, phase };
@@ -1575,7 +1476,6 @@ export class RuntimeManager extends BaseManager {
       node: await getNodeRuntime(true),
       paddleOcr: await getPaddleOcrRuntime(true),
       qwenAudio: await getQwenAudioRuntime(true),
-      agentBrowser: await getAgentBrowserRuntime(true),
     };
   }
 
@@ -1645,7 +1545,7 @@ export class RuntimeManager extends BaseManager {
       this.operation ||
       this.changingDirectory ||
       this.migrationReceipt ||
-      [uv, bun, node, paddleOcr, qwenAudio, agentBrowser].some(
+      [uv, bun, node, paddleOcr, qwenAudio].some(
         (runtime) => runtime.status === 'installing',
       )
     ) {
@@ -1716,7 +1616,7 @@ export class RuntimeManager extends BaseManager {
       });
       throw error;
     } finally {
-      const state = { uv, bun, node, paddleOcr, qwenAudio, agentBrowser }[id];
+      const state = { uv, bun, node, paddleOcr, qwenAudio }[id];
       if (state.status === 'installing') {
         state.status = 'not_installed';
         state.installed = false;

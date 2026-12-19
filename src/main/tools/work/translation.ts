@@ -15,6 +15,7 @@ export interface TranslationParams extends BaseToolParams {
 export class Translation extends BaseTool<TranslationParams> {
   static readonly toolName = 'Translation';
   id: string = 'Translation';
+  displayDescription = 'source';
   description = `Translating text to a different language.`;
   inputSchema = z.strictObject({
     source: z.string().describe('The text to translate'),

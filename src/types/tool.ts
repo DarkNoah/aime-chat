@@ -14,7 +14,6 @@ export type Tool = SkillMetadata & {
   name: string;
   description: string;
   isActive: boolean;
-  autoLoad?: boolean;
   isToolkit: boolean;
   /** Display a built-in toolkit in the connectors tab only. */
   fakeMcp?: boolean;
@@ -30,6 +29,8 @@ export type Tool = SkillMetadata & {
   repo?: string;
   source?: string;
   path?: string;
+  installMode?: 'skills' | 'project';
+  projectRoot?: string;
   content?: string;
   skills?: Tool[];
 };
@@ -179,25 +180,6 @@ export const ToolConfig = {
       },
       forcePDFOcr: {
         'ui:title': t('common.force_pdf_ocr'),
-      },
-    },
-  },
-  ToolToolkit: {
-    configSchema: z.strictObject({
-      method: z.enum(['auto', 'bm25', 'regex', 'embeddings', 'hybrid']),
-      modelId: z.string().optional(),
-      numResults: z.number().optional().default(5),
-    }),
-    uiSchema: {
-      modelId: {
-        'ui:widget': 'modelSelector',
-        'ui:title': t('common.provider'),
-      },
-      method: {
-        'ui:title': t('common.method'),
-      },
-      numResults: {
-        'ui:title': t('common.num_results'),
       },
     },
   },

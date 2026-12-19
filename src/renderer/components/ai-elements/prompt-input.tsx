@@ -455,11 +455,13 @@ export const usePromptInputAttachments = () => {
 export type PromptInputAttachmentProps = HTMLAttributes<HTMLDivElement> & {
   data: FileUIPart & { id: string };
   className?: string;
+  readOnly?: boolean;
 };
 
 export function PromptInputAttachment({
   data,
   className,
+  readOnly = false,
   ...props
 }: PromptInputAttachmentProps) {
   const attachments = usePromptInputAttachments();
@@ -499,19 +501,21 @@ export function PromptInputAttachment({
                 </div>
               )}
             </div>
-            <Button
-              aria-label="Remove attachment"
-              className="absolute inset-0 size-5 cursor-pointer rounded p-0 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 [&>svg]:size-2.5"
-              onClick={(e) => {
-                e.stopPropagation();
-                attachments.remove(data.id);
-              }}
-              type="button"
-              variant="ghost"
-            >
-              <XIcon />
-              <span className="sr-only">Remove</span>
-            </Button>
+            {readOnly ? null : (
+              <Button
+                aria-label="Remove attachment"
+                className="absolute inset-0 size-5 cursor-pointer rounded p-0 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 [&>svg]:size-2.5"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  attachments.remove(data.id);
+                }}
+                type="button"
+                variant="ghost"
+              >
+                <XIcon />
+                <span className="sr-only">Remove</span>
+              </Button>
+            )}
           </div>
 
           <span className="flex-1 truncate">{attachmentLabel}</span>
@@ -624,7 +628,8 @@ export type PromptInputProps = Omit<
   onSubmit: (
     message: PromptInputMessage,
     event: FormEvent<HTMLFormElement>,
-  ) => void | Promise<void>;
+  ) => void | boolean | Promise<void | boolean>;
+  readOnly?: boolean;
 };
 
 export const PromptInput = ({
@@ -639,6 +644,7 @@ export const PromptInput = ({
   onSubmit,
   onDragOver,
   onDrop,
+  readOnly = false,
   children,
   ...props
 }: PromptInputProps) => {
@@ -783,7 +789,11 @@ export const PromptInput = ({
 
   const handleFormDrop = (event: ReactDragEvent<HTMLFormElement>) => {
     onDrop?.(event);
-    if (event.defaultPrevented || event.dataTransfer.files.length === 0) {
+    if (
+      readOnly ||
+      event.defaultPrevented ||
+      event.dataTransfer.files.length === 0
+    ) {
       return;
     }
 
@@ -804,7 +814,11 @@ export const PromptInput = ({
       if (e.dataTransfer?.types?.includes('Files')) {
         e.preventDefault();
       }
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      if (
+        !readOnly &&
+        e.dataTransfer?.files &&
+        e.dataTransfer.files.length > 0
+      ) {
         add(e.dataTransfer.files, true);
       }
     };
@@ -814,7 +828,7 @@ export const PromptInput = ({
       document.removeEventListener('dragover', handleDocumentDragOver);
       document.removeEventListener('drop', handleDocumentDrop);
     };
-  }, [add, globalDrop]);
+  }, [add, globalDrop, readOnly]);
 
   useEffect(
     () => () => {
@@ -934,25 +948,28 @@ export const PromptInput = ({
     ).then((convertedFiles: FileUIPart[]) => {
       try {
         const result = onSubmit({ text, files: convertedFiles }, event);
+        const clearSubmittedInput = (shouldClear: void | boolean) => {
+          if (shouldClear === false) {
+            return;
+          }
+          clear();
+          if (usingProvider) {
+            controller.textInput.clear();
+          }
+        };
 
         // Handle both sync and async onSubmit
         if (result instanceof Promise) {
           result
-            .then(() => {
-              clear();
-              if (usingProvider) {
-                controller.textInput.clear();
-              }
+            .then((shouldClear) => {
+              clearSubmittedInput(shouldClear);
             })
             .catch(() => {
               // Don't clear on error - user may want to retry
             });
         } else {
           // Sync function completed without throwing, clear attachments
-          clear();
-          if (usingProvider) {
-            controller.textInput.clear();
-          }
+          clearSubmittedInput(result);
         }
       } catch (error) {
         // Don't clear on error - user may want to retry

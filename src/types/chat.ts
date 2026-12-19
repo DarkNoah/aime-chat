@@ -29,8 +29,6 @@ export type ChatInput = {
   trigger?: string;
   think?: boolean;
   runId?: string;
-  tools?: string[];
-  disabledAutoSkills?: string[];
   subAgents?: string[];
   requireToolApproval: boolean;
   options?: {
@@ -205,6 +203,7 @@ export type ChatRequestContext = {
   threadId?: string;
   projectId?: string;
   resourceId?: string;
+  /** The tools, skills and MCP tools the current agent resolved to; set by buildAgent. */
   tools?: string[];
   subAgents?: string[];
   agentId?: string;
@@ -231,8 +230,6 @@ export type ChatSubmitOptions = {
   model?: string;
   webSearch?: boolean;
   think?: boolean;
-  tools?: string[];
-  disabledAutoSkills?: string[];
   goal?: GoalConfig;
   subAgents?: string[];
   approved?: boolean;

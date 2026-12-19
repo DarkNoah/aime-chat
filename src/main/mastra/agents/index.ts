@@ -9,16 +9,20 @@ import {
 import { Memory, MessageHistory } from '@mastra/memory';
 import mastraManager from '../../mastra';
 import { toolsManager } from '../../tools';
-import { Skill, skillManager } from '../../tools/common/skill';
 import { ToolType } from '@/types/tool';
-import { Agent, AgentType, BuildAgentParams } from '@/types/agent';
+import {
+  Agent,
+  AgentToolMode,
+  AgentType,
+  BuildAgentParams,
+} from '@/types/agent';
 import { providersManager } from '../../providers';
 import { getStorage, getVectorStore } from '../../mastra/storage';
 import { AgentChannel } from '@/types/ipc-channel';
 import { channel } from '@/main/ipc/IpcController';
 import { CodeAgent } from './code-agent';
 import { Agents } from '@/entities/agents';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { BaseAgent } from './base-agent';
 import { convertToInstructionContent } from '@/main/utils/convertToCoreMessages';
 import { dbManager } from '@/main/db';
@@ -29,13 +33,56 @@ import { Plan } from './plan-agent';
 import { CultivationAgent } from './cultivation-agent';
 import { stringify, parse as tomlParse } from 'smol-toml';
 import { appManager } from '@/main/app';
-import fs from 'fs';
-import path from 'path';
-import { getSkills } from '@/main/utils/skills';
-import { formatCodeWithLineNumbers } from '@/main/utils/format';
-import { isArray, isString } from '@/utils/is';
-import { Agent as AgentTool } from '@/main/tools/common/agent';
+import { getWorkspaceSkills } from '@/main/utils/skills';
+import { isString } from '@/utils/is';
+import { mcpNamespacePrompt } from '@/main/tools/exec/declaration';
+import { loadMcpToolGroups, type ExecMcpGroup } from '@/main/tools/exec/mcp';
 import { api } from '@/main/api/ApiController';
+import {
+  AGENT_TOOL_ID,
+  EXEC_TOOL_ID,
+  SKILL_TOOL_ID,
+  agentToolMode,
+  agentToolSource,
+  resolveAgentTools,
+  toToolSelection,
+  type AgentToolSource,
+  type EnabledToolCatalog,
+} from './agent-tools';
+import { renameBrowserSkillId } from '@/main/utils/rename-browser-skill';
+
+/** Browser tools of earlier versions that saved agents may still list; the browser now lives in Exec. */
+const LEGACY_BROWSER_TOOL_IDS = new Set(
+  [
+    'AgentBrowser',
+    'BrowserToolkit',
+    'BrowserOpen',
+    'BrowserNavigate',
+    'BrowserRead',
+    'BrowserClick',
+    'BrowserType',
+    'BrowserHover',
+    'BrowserScreenshot',
+    'BrowserHandleDialog',
+    'BrowserRunCode',
+    'BrowserTabs',
+  ].map((name) => `${ToolType.BUILD_IN}:${name}`),
+);
+
+const LEGACY_INTERACTIVE_HTML_TOOL_ID = `${ToolType.BUILD_IN}:InteractiveHtml`;
+const INTELLIGENT_UI_TOOL_ID = `${ToolType.BUILD_IN}:IntelligentUI`;
+
+const normalizeToolIds = (ids: string[] = []) => [
+  ...new Set(
+    ids.map((id) => {
+      if (LEGACY_BROWSER_TOOL_IDS.has(id)) return EXEC_TOOL_ID;
+      if (id === LEGACY_INTERACTIVE_HTML_TOOL_ID) return INTELLIGENT_UI_TOOL_ID;
+      return renameBrowserSkillId(id);
+    }),
+  ),
+];
+
+const isSkillId = (id: string) => id.startsWith(`${ToolType.SKILL}:`);
 
 type BuiltInAgent = BaseAgent & {
   classType: any;
@@ -140,96 +187,54 @@ class AgentManager extends BaseManager {
     if (!agentEntity) {
       throw new Error('Agent not found');
     }
-    let { tools = [], subAgents = [], instructions, disableTools = [] } = params || {};
-
-    let _skills = []; //await skillManager.getClaudeSkills();
-
-    for (const tool of tools.filter((x) =>
-      x.startsWith(`${ToolType.SKILL}:`),
-    )) {
-      const skill = await skillManager.getSkill(
-        tool as `${ToolType.SKILL}:${string}`,
-      );
-      if (skill) {
-        _skills.push(skill);
-      }
-    }
-
-
-    // _skills = _skills.filter((x) => tools.includes(x.id));
-
+    const { instructions, requestContext } = params || {};
     const builtInAgent = this.builtInAgents.find((x) => x.id == _agentId);
 
-    subAgents = [
-      ...new Set([...subAgents, ...(builtInAgent?.subAgents ?? [])]),
-    ];
-
-    let _subAgents = await agentManager.getList();
-    const subAgentsInfo = _subAgents
-      .filter((x) => x.isActive && subAgents.includes(x.id))
-      .map((x) => {
-        return {
-          id: x.id,
-          name: x.name,
-          description: x.description,
-          tools: x.tools,
-        } as SubAgentInfo;
-      });
-
-    let toolIds = [
-      ...new Set([
-        ...(builtInAgent?.tools ?? []),
-        ...(agentEntity.tools ?? []),
-        ...tools,
-      ]),
-    ];
-    if (
-      subAgentsInfo.length > 0 &&
-      !toolIds.includes(`${ToolType.BUILD_IN}:${AgentTool.toolName}`)
-    ) {
-      toolIds.push(`${ToolType.BUILD_IN}:${AgentTool.toolName}`);
-    }
-    if (
-      _skills.length > 0 &&
-      !toolIds.includes(`${ToolType.BUILD_IN}:${Skill.toolName}`)
-    ) {
-      toolIds.push(`${ToolType.BUILD_IN}:${Skill.toolName}`);
-    }
-    if (disableTools && disableTools.length > 0) {
-      toolIds = toolIds.filter(x => !disableTools.includes(x));
-    }
-    const _tools = await toolsManager.buildTools(toolIds, {
-      [`${ToolType.BUILD_IN}:${Skill.toolName}`]: {
-        skills: _skills,
-      },
-      [`${ToolType.BUILD_IN}:${AgentTool.toolName}`]: {
-        subAgents: subAgentsInfo,
-      }
-    }, {
-      requireApproval: false,
-    });
+    const {
+      toolIds,
+      tools: _tools,
+      mcpGroups,
+    } = params?.withoutTools
+      ? { toolIds: [], tools: {}, mcpGroups: [] }
+      : await this.buildAgentTools(agentEntity, params);
+    requestContext?.set('tools', toolIds);
 
     const storage = getStorage();
 
     let _instructions = instructions ?? builtInAgent?.instructions ?? agentEntity.instructions;
 
-
-    const additionalInstructions = params?.requestContext?.get('additionalInstructions')
-    if (additionalInstructions) {
-      _instructions = appendInstructionBlock(_instructions, `
+    if (!requestContext?.get('isSubAgent')) {
+      const additionalInstructions = requestContext?.get(
+        'additionalInstructions',
+      );
+      if (additionalInstructions) {
+        _instructions = appendInstructionBlock(
+          _instructions,
+          `
 <system-reminder>
 ${additionalInstructions}
-</system-reminder>`);
-    }
+</system-reminder>`,
+        );
+      }
 
-    const assistantSoul = params?.requestContext?.get('assistantSoul');
-    if (assistantSoul) {
-      _instructions = appendInstructionBlock(_instructions, `
+      const assistantSoul = requestContext?.get('assistantSoul');
+      if (assistantSoul) {
+        _instructions = appendInstructionBlock(
+          _instructions,
+          `
 <assistant-soul>
 ${assistantSoul}
-</assistant-soul>`);
+</assistant-soul>`,
+        );
+      }
     }
 
+    if (mcpGroups.length > 0) {
+      _instructions = appendInstructionBlock(
+        _instructions,
+        mcpNamespacePrompt(mcpGroups),
+      );
+    }
 
     const agent = new MastraAgent({
       id: builtInAgent?.id ?? agentEntity.id,
@@ -265,6 +270,144 @@ ${assistantSoul}
 
     return agent;
   }
+
+  private toolSource(agentEntity: Agents): AgentToolSource {
+    const builtInAgent = this.builtInAgents.find(
+      (x) => x.id === agentEntity.id,
+    );
+    return agentToolSource(
+      { ...agentEntity, tools: normalizeToolIds(agentEntity.tools) },
+      normalizeToolIds(builtInAgent?.tools),
+    );
+  }
+
+  /** What the agent loads in inherit mode, as an editor selection. */
+  private defaultTools(agentEntity: Agents, catalog: EnabledToolCatalog) {
+    return toToolSelection(
+      this.toolSource({ ...agentEntity, toolMode: AgentToolMode.INHERIT }),
+      catalog,
+    );
+  }
+
+  /**
+   * The agent's tools under the global switches and its tool mode, plus
+   * runtime additions. Exec only reaches what is built here: its `ALL_TOOLS`
+   * are these tools and the resolved MCP tools.
+   */
+  private async buildAgentTools(
+    agentEntity: Agents,
+    params?: BuildAgentParams,
+  ) {
+    const catalog = await toolsManager.getEnabledToolCatalog();
+    const resolved = resolveAgentTools(this.toolSource(agentEntity), catalog);
+    const disabled = new Set(params?.disableTools ?? []);
+    const enabledBuiltIn = new Set(catalog.builtIn.map((x) => x.id));
+    const enabledMcp = new Set(catalog.mcp.flatMap((x) => x.toolIds));
+    const extras = normalizeToolIds(params?.tools);
+
+    const workspaceSkillIds: string[] =
+      resolved.workspaceSkills || extras.some(isSkillId)
+        ? (
+            await getWorkspaceSkills(params?.requestContext?.get('workspace'))
+          ).map((skill) => skill.id)
+        : [];
+    const skills = [
+      ...new Set([
+        ...resolved.skills,
+        ...extras.filter(
+          (id) => catalog.skills.includes(id) || workspaceSkillIds.includes(id),
+        ),
+      ]),
+    ].filter((id) => !disabled.has(id));
+    const mcpToolIds = [
+      ...new Set([
+        ...resolved.mcp,
+        ...extras.filter((id) => enabledMcp.has(id)),
+      ]),
+    ].filter((id) => !disabled.has(id));
+
+    const builtInAgent = this.builtInAgents.find(
+      (x) => x.id === agentEntity.id,
+    );
+    const subAgentsInfo = await this.getSubAgentsInfo(
+      [
+        ...new Set([
+          ...(builtInAgent?.subAgents ?? []),
+          ...(agentEntity.subAgents ?? []),
+        ]),
+      ],
+      catalog,
+    );
+
+    const builtIn = [
+      ...new Set([
+        ...resolved.builtIn,
+        ...extras.filter((id) => enabledBuiltIn.has(id)),
+      ]),
+    ];
+    if (
+      skills.length > 0 ||
+      (resolved.workspaceSkills && workspaceSkillIds.length > 0)
+    ) {
+      builtIn.push(SKILL_TOOL_ID);
+    }
+    if (subAgentsInfo.length > 0) builtIn.push(AGENT_TOOL_ID);
+    const toolIds = builtIn.filter(
+      (id) => enabledBuiltIn.has(id) && !disabled.has(id),
+    );
+
+    // With Exec, MCP tools are called from Exec scripts and listed at the end of the instructions.
+    const viaExec = toolIds.includes(EXEC_TOOL_ID);
+    const mcpGroups: ExecMcpGroup[] = viaExec
+      ? await loadMcpToolGroups(mcpToolIds)
+      : [];
+    const toolset: { tools?: Record<string, any> } = {};
+    toolset.tools = await toolsManager.buildTools(
+      viaExec ? toolIds : [...toolIds, ...mcpToolIds],
+      {
+        [SKILL_TOOL_ID]: { skills, workspaceSkills: resolved.workspaceSkills },
+        [AGENT_TOOL_ID]: { subAgents: subAgentsInfo },
+        [EXEC_TOOL_ID]: { mcpToolIds, getTools: () => toolset.tools },
+      },
+      { requireApproval: false },
+    );
+
+    const offeredSkills = toolIds.includes(SKILL_TOOL_ID)
+      ? [
+          ...new Set([
+            ...skills,
+            ...(resolved.workspaceSkills ? workspaceSkillIds : []),
+          ]),
+        ]
+      : [];
+    return {
+      toolIds: [...toolIds, ...mcpToolIds, ...offeredSkills],
+      tools: toolset.tools,
+      mcpGroups,
+    };
+  }
+
+  private async getSubAgentsInfo(
+    ids: string[],
+    catalog: EnabledToolCatalog,
+  ): Promise<SubAgentInfo[]> {
+    if (ids.length === 0) return [];
+    const agentEntities = await this.agentsRepository.find({
+      where: { id: In(ids), isActive: true },
+    });
+    return agentEntities.map((agentEntity) => {
+      const source = this.toolSource(agentEntity);
+      return {
+        id: agentEntity.id,
+        name: agentEntity.name,
+        description: agentEntity.description,
+        tools:
+          source.mode === 'inherit'
+            ? ['All tools']
+            : resolveAgentTools(source, catalog).builtIn,
+      };
+    });
+  }
   @api({
     method: 'get',
     path: '/api/agents/get-agent',
@@ -286,12 +429,12 @@ ${assistantSoul}
       instructions: await convertToInstructionContent(
         builtInAgent?.instructions ?? agentEntity.instructions,
       ),
-      tools: [
-        ...new Set([
-          ...(builtInAgent?.tools ?? []),
-          ...(agentEntity.tools ?? []),
-        ]),
-      ],
+      toolMode: agentToolMode(agentEntity),
+      tools: normalizeToolIds(agentEntity.tools),
+      defaultTools: this.defaultTools(
+        agentEntity,
+        await toolsManager.getEnabledToolCatalog(),
+      ),
       subAgents: [
         ...new Set([
           ...(builtInAgent?.subAgents ?? []),
@@ -317,12 +460,8 @@ ${assistantSoul}
         tags: agentEntity.tags,
         isActive: agentEntity.isActive,
         type: agentEntity.type,
-        tools: [
-          ...new Set([
-            ...(builtInAgent?.tools ?? []),
-            ...(agentEntity.tools ?? []),
-          ]),
-        ],
+        toolMode: agentToolMode(agentEntity),
+        tools: normalizeToolIds(agentEntity.tools),
         subAgents: [
           ...new Set([
             ...(builtInAgent?.subAgents ?? []),
@@ -353,21 +492,27 @@ ${assistantSoul}
       agentEntity = new Agents(agent.id, AgentType.CUSTOM);
     }
     const patch: Agent = { ...agent };
+    delete patch.defaultTools;
+    if (agent.toolMode !== undefined) {
+      patch.toolMode =
+        agent.toolMode === AgentToolMode.CUSTOM
+          ? AgentToolMode.CUSTOM
+          : AgentToolMode.INHERIT;
+    }
     if (agent.tools !== undefined) {
-      const tools = [];
-      for (const tool of agent.tools ?? []) {
-        if (tool.startsWith(`${ToolType.BUILD_IN}:`)) {
-          const toolBuilded = await toolsManager.buildTool(tool);
-          if (isArray(toolBuilded) && toolBuilded.length > 0) {
-            tools.push(tool);
-          } else if (!isArray(toolBuilded)) {
-            tools.push(tool);
-          }
-        } else {
-          tools.push(tool);
-        }
-      }
-      patch.tools = tools;
+      patch.tools = normalizeToolIds(agent.tools).filter(
+        (id) =>
+          !id.startsWith(`${ToolType.BUILD_IN}:`) ||
+          toolsManager.isBuiltInTool(id),
+      );
+    } else if (
+      patch.toolMode === AgentToolMode.CUSTOM &&
+      agentToolMode(agentEntity) !== AgentToolMode.CUSTOM
+    ) {
+      patch.tools = this.defaultTools(
+        agentEntity,
+        await toolsManager.getEnabledToolCatalog(),
+      );
     }
     return await this.agentsRepository.save({ ...agentEntity, ...patch });
   }
@@ -387,12 +532,8 @@ ${assistantSoul}
       );
       return {
         ...agentEntity,
-        tools: [
-          ...new Set([
-            ...(builtInAgent?.tools ?? []),
-            ...(agentEntity.tools ?? []),
-          ]),
-        ],
+        toolMode: agentToolMode(agentEntity),
+        tools: normalizeToolIds(agentEntity.tools),
         subAgents: [
           ...new Set([
             ...(builtInAgent?.subAgents ?? []),
@@ -421,34 +562,35 @@ ${assistantSoul}
   public async getAgentConfig(id: string): Promise<string> {
     const agent = await this.getAgent(id);
 
+    const mcps = (await toolsManager.getList({ type: ToolType.MCP }))[
+      ToolType.MCP
+    ];
     const mcpServers = {};
-    toolsManager;
-    const tools = []
-    for (const mcpServer of agent.tools.filter((x) =>
-      x.startsWith(`${ToolType.MCP}:`),
-    )) {
-      const mcps = (await toolsManager.getList({ type: ToolType.MCP }))[
-        ToolType.MCP
-      ];
-      let mcp = mcps.find((x) =>
-        mcpServer.startsWith(`${ToolType.MCP}:${x.name}_`),
-      );
-      if (mcp) {
-        const mcpConfig = await toolsManager.getMcp(mcp.id);
-        const [key, value] = Object.entries(mcpConfig)[0];
-        mcpServers[key] = value;
-      }
-    }
-    for (const tool of agent.tools) {
-      const skill = await toolsManager.getTool(tool);
-      if (tool.startsWith(`${ToolType.SKILL}:`)) {
+    const tools = [];
+    const customTools =
+      agent.toolMode === AgentToolMode.CUSTOM ? agent.tools : [];
+    for (const tool of customTools) {
+      if (tool.startsWith(`${ToolType.MCP}:`)) {
+        const mcp = mcps.find(
+          (x) => x.id === tool || tool.startsWith(`${ToolType.MCP}:${x.name}_`),
+        );
+        if (mcp) {
+          const [key, value] = Object.entries(
+            await toolsManager.getMcp(mcp.id),
+          )[0];
+          mcpServers[key] = value;
+          // Server ids are local, so whole servers are exported by name.
+          tools.push(
+            mcp.id === tool ? { id: tool, mcpServer: key } : { id: tool },
+          );
+        }
+      } else if (isSkillId(tool)) {
+        const skill = await toolsManager.getTool(tool);
         if (skill?.source) {
           tools.push({
             id: skill.id,
             source: skill.source,
           });
-        } else {
-
         }
       } else {
         tools.push({
@@ -461,6 +603,7 @@ ${assistantSoul}
       name: agent.name,
       description: agent.description,
       instructions: agent.instructions,
+      toolMode: agent.toolMode,
       tools: tools,
       subAgents: agent.subAgents,
       suggestions: agent.suggestions,
@@ -480,10 +623,32 @@ ${assistantSoul}
       throw new Error('Agent already exists');
     }
 
+    const mcpServers = (data.mcpServers as Record<string, any>) || {};
+    const installedMcps = (await toolsManager.getList({ type: ToolType.MCP }))[
+      ToolType.MCP
+    ];
+    const missingMcpServers = Object.entries(mcpServers).filter(
+      ([key]) => !installedMcps.some((x) => x.name === key),
+    );
+    for (const [key, value] of missingMcpServers) {
+      // eslint-disable-next-line no-await-in-loop
+      await toolsManager.saveMCPServer(
+        undefined,
+        JSON.stringify({ mcpServers: { [key]: value } }),
+      );
+    }
+    const mcps = (await toolsManager.getList({ type: ToolType.MCP }))[
+      ToolType.MCP
+    ];
+
     const tools = [];
     for (const tool of (data.tools as any[]) ?? []) {
-      const { id, source } = tool as { id: string, source?: string };
-      if (id.startsWith(`${ToolType.SKILL}:`)) {
+      const { id, source, mcpServer } = tool as {
+        id: string;
+        source?: string;
+        mcpServer?: string;
+      };
+      if (isSkillId(id) && source) {
         const skill = await toolsManager.importSkills({
           repo_or_url: source,
           files: [],
@@ -494,28 +659,22 @@ ${assistantSoul}
         } else {
           throw new Error(skill.error);
         }
+      } else if (mcpServer) {
+        const mcp = mcps.find((x) => x.name === mcpServer);
+        if (mcp) tools.push(mcp.id);
       } else {
         tools.push(id);
       }
     }
-    const mcpServers = data.mcpServers as any || { mcpServers: {} };
-
-    if (Object.keys(mcpServers).length > 0) {
-      for (const [key, value] of Object.entries(mcpServers)) {
-        const mcps = (await toolsManager.getList({ type: ToolType.MCP }))[ToolType.MCP];
-        if (!mcps.find(x => x.name == key)) {
-          await toolsManager.saveMCPServer(undefined, JSON.stringify({ mcpServers: { [key]: value } }));
-        }
-      }
-    }
-
-
-
 
     agentEntity = new Agents(data.id as string, AgentType.CUSTOM);
     agentEntity.name = data.name as string;
     agentEntity.description = data.description as string;
     agentEntity.instructions = data.instructions as string;
+    agentEntity.toolMode = agentToolMode({
+      toolMode: data.toolMode as string,
+      tools,
+    });
     agentEntity.tools = tools as string[];
     agentEntity.subAgents = data.subAgents as string[];
     agentEntity.suggestions = data.suggestions as string[];

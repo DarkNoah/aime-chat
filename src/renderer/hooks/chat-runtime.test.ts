@@ -49,6 +49,18 @@ let events: {
   onError: jest.Mock;
 };
 const state = () => useThreadStore.getState().threadStates['thread-1'];
+const waitFor = async (assertion: () => void) => {
+  const startedAt = Date.now();
+  while (true) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (Date.now() - startedAt > 1000) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -215,6 +227,26 @@ it('does not resurrect a thread closed during initialization', async () => {
   expect(useThreadStore.getState().threadKeepList).toEqual([]);
 });
 
+it('reloads a thread that was closed and reopened during initialization', async () => {
+  const first = deferred<ThreadState>();
+  const second = deferred<ThreadState>();
+  getThread
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  const initialization = runtime.ensureThread('thread-1');
+  runtime.unregisterThread('thread-1', true);
+  const reopened = runtime.ensureThread('thread-1');
+  first.resolve(snapshot('thread-1', [message('stale')]));
+  await expect(initialization).rejects.toMatchObject({ name: 'AbortError' });
+  expect(state()).toBeUndefined();
+  second.resolve(snapshot('thread-1', [message('fresh')]));
+  await expect(reopened).resolves.toMatchObject({
+    messages: [message('fresh')],
+  });
+  expect(state().messages).toEqual([message('fresh')]);
+  expect(useThreadStore.getState().threadKeepList).toEqual(['thread-1']);
+});
+
 it('retries failed initialization and does not leave a keep entry', async () => {
   getThread.mockRejectedValueOnce(new Error('temporary failure'));
   await expect(runtime.ensureThread('thread-1')).rejects.toThrow(
@@ -284,6 +316,82 @@ it('waits for clearMessages to finish before resolving and clears the SDK too', 
   await operation;
   expect(state().messages).toEqual([]);
   expect(chat.messages).toEqual([]);
+});
+
+it('shows an injected queued user message immediately during the active stream', async () => {
+  let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+  const sending = deferred<void>();
+  transportSend.mockImplementationOnce(async () => {
+    sending.resolve();
+    return new ReadableStream<UIMessageChunk>({
+      start(value) {
+        controller = value;
+      },
+    });
+  });
+  const operation = runtime.sendMessage('thread-1', {
+    text: 'next',
+    files: [],
+  });
+  await sending.promise;
+  const chat = runtime.getSession('thread-1');
+  controller.enqueue({ type: 'start', messageId: 'answer' });
+  controller.enqueue({ type: 'text-start', id: 'text' });
+  controller.enqueue({ type: 'text-delta', id: 'text', delta: 'hello' });
+  controller.enqueue({ type: 'text-end', id: 'text' });
+
+  await waitFor(() => {
+    expect(chat.messages.at(-1)?.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'text', text: 'hello' }),
+      ]),
+    );
+  });
+
+  const injected = {
+    id: 'queued-1',
+    role: 'user' as const,
+    parts: [{ type: 'text' as const, text: 'steer now' }],
+  };
+  controller.enqueue({
+    type: 'data-user-message-injected',
+    data: { id: injected.id, message: injected },
+    transient: true,
+  });
+
+  await waitFor(() => {
+    expect(state().messages.at(-1)).toEqual(injected);
+  });
+
+  controller.enqueue({ type: 'text-start', id: 'text-2' });
+  controller.enqueue({ type: 'text-delta', id: 'text-2', delta: 'after' });
+  controller.enqueue({ type: 'text-end', id: 'text-2' });
+  await waitFor(() => {
+    expect(chat.messages.at(-1)?.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'text', text: 'after' }),
+      ]),
+    );
+  });
+  runtime.syncSession('thread-1', chat);
+
+  expect(state().messages.map((item) => item.role)).toEqual([
+    'user',
+    'user',
+    'assistant',
+    'user',
+    'assistant',
+  ]);
+  expect(state().messages.at(-2)).toEqual(injected);
+  expect(state().messages.at(-1)?.parts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'text', text: 'after' }),
+    ]),
+  );
+
+  controller.enqueue({ type: 'finish', finishReason: 'stop' });
+  controller.close();
+  await operation;
 });
 
 it('forwards actual SDK stream updates and retains the final persisted snapshot', async () => {

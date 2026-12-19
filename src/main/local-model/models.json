@@ -126,17 +126,135 @@
   ],
   "ocr": [
     {
-      "id": "ppocrv5-onnx",
-      "library": "transformers",
-      "repo": "bukuroo/PPOCRv5-ONNX",
+      "id": "PP-OCRv6_tiny",
+      "name": "PP-OCRv6 Tiny",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-OCRv6_tiny_rec_onnx",
+      "requiredFiles": [
+        "det/inference.onnx",
+        "rec/inference.onnx",
+        "rec/inference.yml"
+      ],
       "download": [
         {
-          "source": "modelscope",
-          "url": "https://www.modelscope.cn/models/bukuroo/PPOCRv5-ONNX"
-        },
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_tiny_rec_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "PP-OCRv6_small",
+      "name": "PP-OCRv6 Small",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "requiredFiles": [
+        "det/inference.onnx",
+        "rec/inference.onnx",
+        "rec/inference.yml"
+      ],
+      "download": [
         {
-          "source": "huggingface",
-          "url": "https://huggingface.co/bukuroo/PPOCRv5-ONNX"
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_small_rec_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "PP-OCRv6_medium",
+      "name": "PP-OCRv6 Medium",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-OCRv6_medium_rec_onnx",
+      "requiredFiles": [
+        "det/inference.onnx",
+        "rec/inference.onnx",
+        "rec/inference.yml"
+      ],
+      "download": [
+        {
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_medium_rec_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "PP-OCRv6-structure_tiny",
+      "name": "PP-OCRv6 Structure Tiny",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-OCRv6_tiny_rec_onnx",
+      "dependencies": [
+        "PP-OCRv6_tiny",
+        "SLANet_plus",
+        "PP-DocLayout_plus-L"
+      ],
+      "requiredFiles": ["ready.json"],
+      "download": [
+        {
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_tiny_rec_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "PP-OCRv6-structure_small",
+      "name": "PP-OCRv6 Structure Small",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "dependencies": [
+        "PP-OCRv6_small",
+        "SLANet_plus",
+        "PP-DocLayout_plus-L"
+      ],
+      "requiredFiles": ["ready.json"],
+      "download": [
+        {
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_small_rec_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "PP-OCRv6-structure_medium",
+      "name": "PP-OCRv6 Structure Medium",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-OCRv6_medium_rec_onnx",
+      "dependencies": [
+        "PP-OCRv6_medium",
+        "SLANet_plus",
+        "PP-DocLayout_plus-L"
+      ],
+      "requiredFiles": ["ready.json"],
+      "download": [
+        {
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_medium_rec_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "SLANet_plus",
+      "name": "SLANet Plus",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/SLANet_plus_onnx",
+      "selectable": false,
+      "requiredFiles": ["inference.onnx"],
+      "download": [
+        {
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/SLANet_plus_onnx_infer.tar"
+        }
+      ]
+    },
+    {
+      "id": "PP-DocLayout_plus-L",
+      "name": "PP-DocLayout Plus-L",
+      "library": "paddleocr",
+      "repo": "PaddlePaddle/PP-DocLayout_plus-L_onnx",
+      "selectable": false,
+      "requiredFiles": ["inference.onnx"],
+      "download": [
+        {
+          "source": "official",
+          "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-DocLayout_plus-L_onnx_infer.tar"
         }
       ]
     }

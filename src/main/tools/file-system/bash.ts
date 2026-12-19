@@ -96,6 +96,7 @@ export function activateBashPythonRuntime(
 export class Bash extends BaseTool<BashToolParams> {
   static readonly toolName = 'Bash';
   id: string = 'Bash';
+  displayDescription = 'description';
   description: string = `Executes a given bash command and returns its output.
 
 The working directory persists between commands, but shell state does not. System Python mode initializes the user's shell profile; independent Python mode preserves the app-managed virtual environment.
@@ -250,7 +251,11 @@ Output: Creates directory 'foo'`),
         `Set to true to run this command in the background. Use BashOutput to read the output later.`,
       ),
   });
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'The command result as text with Command, Directory, Stdout, Stderr, Error, Exit Code, Signal and Process Group PGID lines. With run_in_background, a message containing the background shell ID; after a cancel or timeout, the output captured so far.',
+    );
   configSchema = ToolConfig.Bash.configSchema;
   env?: string;
 
@@ -364,15 +369,10 @@ While the Bash tool can do similar things, it’s better to use the built-in too
     inputData: z.infer<typeof this.inputSchema>,
     context: ToolExecutionContext<z.ZodSchema, any>,
   ) => {
-    // Browser commands must use the same thread-owned execution path, even when
-    // an agent reaches for Bash while following a CLI-oriented skill.
-    if (/^\s*(?:npx\s+(?:-y\s+)?)?agent-browser\b/.test(inputData.command)) {
-      const { AgentBrowser } = await import('../browser');
-      return new AgentBrowser().execute(
-        { command: inputData.command.replace(/^\s*npx\s+(?:-y\s+)?/, '') },
-        context,
-      );
-    }
+    // The thread's browser is only reachable through its built-in tools, even
+    // when an agent reaches for Bash while following a CLI-oriented skill.
+    if (/^\s*(?:npx\s+(?:-y\s+)?)?agent-browser\b/.test(inputData.command))
+      return "The agent-browser CLI is not available. Drive the thread's browser from the Exec tool instead: import * as browser from 'browser', then e.g. await browser.goto(url) and text(await browser.snapshot()).";
     const { timeout, directory, run_in_background, env } = inputData;
     const { requestContext } = context;
     const threadId = requestContext.get('threadId' as never) as string;
@@ -546,6 +546,7 @@ While the Bash tool can do similar things, it’s better to use the built-in too
 export class BashOutput extends BaseTool {
   static readonly toolName = 'BashOutput';
   id: string = 'BashOutput';
+  displayDescription = 'shell_id';
   description: string = `- Retrieves output from a running or completed background bash shell
 - Takes a shell_id parameter identifying the shell
 - Always returns only new output since the last check
@@ -565,7 +566,11 @@ export class BashOutput extends BaseTool {
         'Optional regular expression to filter the output lines. Only lines matching this regex will be included in the result. Any lines that do not match will no longer be available to read.',
       ),
   });
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'The background shell as text with Command, Directory, Stdout, Stderr, Error, Exit Code, Signal, Timed Out, Duration, IsRunning and Process Group PGID lines, or a not-found message.',
+    );
 
   constructor(config?: BaseToolParams) {
     super(config);
@@ -627,6 +632,7 @@ export class BashOutput extends BaseTool {
 export class KillBash extends BaseTool {
   static readonly toolName = 'KillBash';
   id: string = 'KillBash';
+  displayDescription = 'shell_id';
   description: string = `- Kills a running background bash shell by its ID
 - Takes a shell_id parameter identifying the shell to kill
 - Returns a success or failure status
@@ -636,7 +642,11 @@ export class KillBash extends BaseTool {
   inputSchema = z.object({
     shell_id: z.string().describe('The ID of the background shell to kill'),
   });
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      "A confirmation followed by the killed shell's Stdout, Stderr, Error and Duration lines, or a not-found message.",
+    );
 
   constructor(config?: BaseToolParams) {
     super(config);
@@ -669,10 +679,15 @@ export class KillBash extends BaseTool {
 export class ListBash extends BaseTool {
   static readonly toolName = 'ListBash';
   id: string = 'ListBash';
+  displayDescription = undefined;
   description: string = `- Use this tool found all running background bash shells`;
 
   inputSchema = z.strictObject({});
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'One block per background shell with Shell ID, Command, Description and IsRunning lines, separated by "---", or "No running bash sessions found".',
+    );
 
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,

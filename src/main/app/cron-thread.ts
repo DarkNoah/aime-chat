@@ -11,7 +11,6 @@ interface CronThreadState {
 export interface CronThreadCreateOptions {
   model?: string;
   agentId?: string;
-  tools?: string[];
   subAgents?: string[];
   resourceId?: string;
   cronId?: string;
@@ -24,7 +23,6 @@ interface CronThreadCreateState {
   submitOptions?: {
     model?: string;
     agentId?: string;
-    tools?: string[];
     subAgents?: string[];
   };
 }
@@ -40,12 +38,11 @@ interface CronRunStartState {
 export function buildCronThreadCreateOptions(
   cron: CronThreadCreateState,
 ): CronThreadCreateOptions {
-  const { model, agentId, tools, subAgents } = cron.submitOptions || {};
+  const { model, agentId, subAgents } = cron.submitOptions || {};
 
   return {
     model,
     agentId,
-    tools,
     subAgents,
     resourceId: cron.projectId ? `project:${cron.projectId}` : undefined,
     cronId: cron.id,

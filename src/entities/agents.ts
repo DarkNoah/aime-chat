@@ -1,4 +1,4 @@
-import { AgentType } from '@/types/agent';
+import { AgentToolMode, AgentType } from '@/types/agent';
 import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
 @Entity('agents')
@@ -27,6 +27,9 @@ export class Agents {
 
   @Column('json', { nullable: true })
   suggestions?: string[];
+
+  @Column({ type: 'varchar', nullable: true })
+  toolMode?: AgentToolMode;
 
   @Column('json', { nullable: true })
   tools?: string[];

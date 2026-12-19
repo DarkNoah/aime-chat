@@ -15,7 +15,7 @@ Code Agent 是 AIME Chat 内置的软件工程 Agent，适合读取代码库、�
 | 网络 | WebFetch、WebSearch | 获取网页和搜索公开信息 |
 | 任务 | TaskCreate、TaskGet、TaskList、TaskUpdate、CreateGoal | 拆分与跟踪长任务 |
 | 上下文 | MemorySearch、MemoryRead、KnowledgeBaseSearch、KnowledgeBaseList、KnowledgeBaseGetItem | 使用本地记忆和知识库 |
-| 扩展 | Skill、Agent、AgentBrowser、GenerateImage、EditImage | 调用 Skill、子 Agent、浏览器和图像能力 |
+| 扩展 | Skill、Agent、Exec、GenerateImage、EditImage | 调用 Skill、子 Agent、浏览器与 MCP 工具（经 Exec）和图像能力 |
 
 Code Agent 还预配置了 Explore 与 Plan 子 Agent，用于代码库探索和计划制定。实际可用项以 Agent 详情页显示为准；某些工具还需要模型、运行环境、网络或第三方服务。
 

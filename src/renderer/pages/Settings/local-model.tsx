@@ -151,6 +151,9 @@ export default function LocalModel() {
         <p className="text-sm text-muted-foreground">
           {t('local-model.audio_hint')}
         </p>
+        <p className="text-sm text-muted-foreground">
+          {t('local-model.ocr_hint')}
+        </p>
       </FieldGroup>
       {LocalModelTypes.map((type) => (
         <FieldGroup className="p-4" key={type}>

@@ -686,6 +686,16 @@ function ControlledPromptInputPlugin({
   return null;
 }
 
+function EditablePlugin({ editable }: { editable: boolean }) {
+  const [editor] = useLexicalComposerContext();
+
+  useEffect(() => {
+    editor.setEditable(editable);
+  }, [editable, editor]);
+
+  return null;
+}
+
 export type LexicalPromptInputTextareaProps = Omit<
   ComponentProps<typeof ContentEditable>,
   'placeholder'
@@ -706,6 +716,7 @@ export type LexicalPromptInputTextareaProps = Omit<
   slashItems?: PromptInputSlashItem[];
   onSlashMenuOpen?: () => void | Promise<void>;
   onSlashItemSelect?: (item: PromptInputSlashItem) => void;
+  readOnly?: boolean;
 };
 
 export const LexicalPromptInputTextarea = ({
@@ -723,6 +734,7 @@ export const LexicalPromptInputTextarea = ({
   onKeyDown,
   onPaste,
   onDrop,
+  readOnly = false,
   ...props
 }: LexicalPromptInputTextareaProps) => {
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
@@ -788,7 +800,10 @@ export const LexicalPromptInputTextarea = ({
   const handlePaste = useCallback(
     async (event: ClipboardEvent<HTMLDivElement>) => {
       onPaste?.(event);
-      if (event.defaultPrevented) {
+      if (readOnly || event.defaultPrevented) {
+        if (readOnly) {
+          event.preventDefault();
+        }
         return;
       }
 
@@ -854,13 +869,16 @@ export const LexicalPromptInputTextarea = ({
         insertPlainText(clipboardText);
       }
     },
-    [insertFileReferences, insertPlainText, onPaste],
+    [insertFileReferences, insertPlainText, onPaste, readOnly],
   );
 
   const handleDrop = useCallback(
     async (event: DragEvent<HTMLDivElement>) => {
       onDrop?.(event);
-      if (event.defaultPrevented) {
+      if (readOnly || event.defaultPrevented) {
+        if (readOnly) {
+          event.preventDefault();
+        }
         return;
       }
 
@@ -879,12 +897,19 @@ export const LexicalPromptInputTextarea = ({
 
       insertFileReferences(await resolveTransferredFileReferences(files));
     },
-    [insertFileReferences, onDrop],
+    [insertFileReferences, onDrop, readOnly],
   );
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       onKeyDown?.(event);
+      if (readOnly) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
       if (event.defaultPrevented || event.key !== 'Enter') {
         return;
       }
@@ -911,7 +936,7 @@ export const LexicalPromptInputTextarea = ({
         form?.requestSubmit();
       }
     },
-    [onKeyDown, slashMenuOpen],
+    [onKeyDown, readOnly, slashMenuOpen],
   );
 
   const handleSlashMenuOpen = useCallback(() => {
@@ -956,6 +981,7 @@ export const LexicalPromptInputTextarea = ({
             <ContentEditable
               {...props}
               aria-placeholder={undefined}
+              aria-readonly={readOnly}
               data-slot="input-group-control"
               className={cn(
                 'max-h-48 min-h-16 w-full resize-none overflow-y-auto rounded-none border-0 bg-transparent px-3 py-3 text-sm outline-none',
@@ -976,6 +1002,7 @@ export const LexicalPromptInputTextarea = ({
           ErrorBoundary={LexicalErrorBoundary}
         />
         <HistoryPlugin />
+        <EditablePlugin editable={!readOnly} />
         <OnChangePlugin ignoreSelectionChange onChange={handleChange} />
         <RegisterComposerInsertersPlugin
           register={registerComposerInserters}

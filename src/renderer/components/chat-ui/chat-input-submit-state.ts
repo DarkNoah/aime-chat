@@ -9,7 +9,24 @@ type ChatInputSubmitState = {
 export function getChatInputSubmitState(
   status: ChatStatus | undefined,
   hasPendingInput: boolean,
+  locked = false,
 ): ChatInputSubmitState {
+  if (locked) {
+    if (status === 'streaming') {
+      return {
+        disabled: false,
+        showSecondaryStop: false,
+        status: 'streaming',
+      };
+    }
+
+    return {
+      disabled: true,
+      showSecondaryStop: false,
+      status: status === 'error' ? 'ready' : status,
+    };
+  }
+
   if (status === 'streaming') {
     return {
       disabled: false,

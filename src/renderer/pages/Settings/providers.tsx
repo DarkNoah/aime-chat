@@ -121,6 +121,7 @@ const INPUT_MODALITY_OPTIONS: ModelModalities['input'] = [
   'video',
 ];
 const CONTEXT_LIMIT_OPTIONS = [6000, 32000, 65536, 128000, 256000, 1000000];
+const DEFAULT_CONTEXT_LIMIT = 256000;
 const EMPTY_CONTEXT_LIMIT_VALUE = '__unset__';
 
 const normalizeModalities = (
@@ -184,8 +185,8 @@ const createModelEditorState = (model?: ProviderModel): ModelEditorState => ({
   id: model?.id ?? '',
   name: model?.name ?? '',
   modalities: normalizeModalities(model?.modalities),
-  tool_call: !!model?.tool_call,
-  contextLimit: model?.limit?.context,
+  tool_call: model?.tool_call ?? true,
+  contextLimit: model?.limit?.context ?? DEFAULT_CONTEXT_LIMIT,
 });
 
 function Providers() {

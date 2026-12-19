@@ -5,7 +5,9 @@ import {
   usePromptInputAttachments,
 } from '../ai-elements/prompt-input';
 
-export interface ChatInputAttachmentProps {}
+export interface ChatInputAttachmentProps {
+  readOnly?: boolean;
+}
 
 export interface ChatInputAttachmentRef {
   clear: () => void;
@@ -42,7 +44,9 @@ export const ChatInputAttachment = React.forwardRef(
 
     return (
       <PromptInputAttachments>
-        {(attachment) => <PromptInputAttachment data={attachment} />}
+        {(attachment) => (
+          <PromptInputAttachment data={attachment} readOnly={props.readOnly} />
+        )}
       </PromptInputAttachments>
     );
   },

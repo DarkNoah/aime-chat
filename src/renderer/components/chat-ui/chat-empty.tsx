@@ -18,8 +18,6 @@ export type TemplateItem = {
   description?: string;
   prompt?: string;
   agent?: string;
-  tools?: string[];
-  subAgents?: string[];
 };
 
 export type ChatEmptyProps = {

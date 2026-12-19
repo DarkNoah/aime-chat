@@ -1,6 +1,5 @@
 export interface OwnedTab<T> {
   id: string;
-  targetId: string;
   value: T;
 }
 
@@ -28,9 +27,10 @@ export class BrowserRegistry<T> {
     return thread;
   }
 
-  add(threadId: string, targetId: string, value: T) {
+  add(threadId: string, create: (id: string) => T) {
     const thread = this.thread(threadId);
-    const tab = { id: `t${thread.nextTab}`, targetId, value };
+    const id = `t${thread.nextTab}`;
+    const tab = { id, value: create(id) };
     thread.nextTab += 1;
     thread.tabs.set(tab.id, tab);
     thread.selectedTabId = tab.id;
@@ -45,7 +45,7 @@ export class BrowserRegistry<T> {
     const tab = id ? thread.tabs.get(id) : undefined;
     if (!tab)
       throw new Error(
-        `Browser tab ${id ?? '(none)'} is closed or does not belong to this thread. Use tab list, tab new, or tab <id>.`,
+        `Browser tab ${id ?? '(none)'} is closed or does not belong to this thread. List the open tabs or open a new one.`,
       );
     return tab;
   }

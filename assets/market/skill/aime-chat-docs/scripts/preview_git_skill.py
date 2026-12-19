@@ -21,6 +21,8 @@ import urllib.request
 def main() -> int:
     parser = argparse.ArgumentParser(description="Preview skills in a git repository.")
     parser.add_argument("git_url", help="git repository URL, e.g. https://github.com/<owner>/<repo>")
+    parser.add_argument("--project", action="store_true",
+                        help="scan the whole repository as a project")
     args = parser.parse_args()
 
     base = os.environ.get("AIME_CHAT_API_BASE_URL")
@@ -29,7 +31,10 @@ def main() -> int:
         return 1
 
     url = base.rstrip("/") + "/api/tools/preview-git-skill"
-    body = json.dumps({"gitUrl": args.git_url}).encode("utf-8")
+    payload = {"gitUrl": args.git_url}
+    if args.project:
+        payload["importMode"] = "project"
+    body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
 
     try:

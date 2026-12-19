@@ -15,6 +15,7 @@ describe('groupProjectSkills', () => {
       skill('review', '/workspace/.agents/skills/quality/review'),
       skill('audit', '/workspace/.agents/skills/quality/audit'),
       skill('other', '/workspace/skills/quality/other'),
+      skill('review', '/workspace/.aime-chat/skills/owner/repo/review'),
     ];
 
     expect(groupProjectSkills(skills, '/workspace')).toEqual([
@@ -30,6 +31,12 @@ describe('groupProjectSkills', () => {
         key: 'skills/quality',
         name: 'quality',
         skills: [skills[3]],
+      },
+      {
+        kind: 'group',
+        key: '.aime-chat/skills/owner/repo',
+        name: 'owner/repo',
+        skills: [skills[4]],
       },
     ]);
   });

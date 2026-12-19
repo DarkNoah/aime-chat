@@ -2,7 +2,7 @@ import React, {
   ComponentProps,
   ForwardedRef,
   ReactNode,
-  useMemo,
+  useEffect,
   useState,
 } from 'react';
 import { Badge } from '../../ui/badge';
@@ -10,13 +10,10 @@ import { cn } from '@/renderer/lib/utils';
 import { ToolUIPart } from 'ai';
 import {
   CheckCircleIcon,
-  CheckIcon,
   CircleIcon,
   CircleQuestionMark,
   ClockIcon,
-  WrenchIcon,
   XCircleIcon,
-  XIcon,
 } from 'lucide-react';
 import { AskUserQuestionMessage } from './ask-user-question-message';
 import {
@@ -37,15 +34,26 @@ import { GenerateImageMessage } from './generate-image';
 import { SendEventMessage } from './send-event-message';
 import { VisionMessage } from './vision-message';
 import { getToolMessageDescription } from '@/utils/tool-message';
+import {
+  getToolNameFromPart,
+  getToolPartDisplayDescription,
+  isToolPartDenied,
+  isToolPartFailed,
+} from '@/utils/tool-display';
+import {
+  hydrateToolPart,
+  loadToolCallDetail,
+} from '@/renderer/lib/tool-call-detail';
 import { CreatePlanMessage } from './create-plan-message';
 import { isArray, isObject } from '@/utils/is';
 import {
   ChatMessageAttachment,
   ChatMessageAttachments,
 } from '../chat-message-attachment';
-import { InteractiveHtmlMessage } from './interactive-html-message';
+import { IntelligentUIMessage } from './intelligent-ui-message';
 import { TextToSpeechMessage } from './text-to-speech-message';
 import { ListVoicesMessage } from './list-voices-message';
+import { ExecMessage } from './exec-message';
 
 export type ToolSuspended = {
   toolName: string;
@@ -61,10 +69,29 @@ export type ToolMessageProps = Omit<ComponentProps<typeof Badge>, 'part'> & {
   threadId?: string;
   part?: ToolUIPart;
   title?: string;
+  hideHeader?: boolean;
   isSuspended?: boolean;
   suspendedData?: ToolSuspended;
   onResume?: (resumeData: Record<string, any>) => void;
+  onToolMessageClick?: (toolMessage: ToolUIPart) => void;
 };
+
+const INLINE_DETAIL_TOOLS = new Set([
+  'AskUserQuestion',
+  'IntelligentUI',
+  'InteractiveHtml',
+  'CreatePlan',
+  'TodoWrite',
+  'Write',
+  'GenerateImage',
+  'EditImage',
+  'RemoveBackground',
+  'Message',
+  'TextToSpeech',
+  'ListVoices',
+  'Vision',
+  'Exec',
+]);
 
 export type ToolApproval = {
   toolName: string;
@@ -91,13 +118,10 @@ const getStatusBadge = (part: ToolUIPart, isSuspended: boolean) => {
     'output-error': <XCircleIcon className="size-4 text-red-600" />,
     'output-denied': <XCircleIcon className="size-4 text-orange-600" />,
   };
-  if (
-    part?.state === 'output-available' &&
-    part?.output?.code === 'TOOL_EXECUTION_FAILED'
-  ) {
+  if (isToolPartFailed(part)) {
     return icons['output-error'];
   }
-  if (part.output === 'Tool call was not approved by the user') {
+  if (isToolPartDenied(part)) {
     return icons['output-denied'];
   }
   if (isSuspended === true) {
@@ -119,15 +143,57 @@ export const ToolMessage = React.forwardRef<ToolMessageRef, ToolMessageProps>(
       threadId,
       part,
       title,
+      hideHeader,
       isSuspended,
       suspendedData,
       onResume,
+      onToolMessageClick,
+      onClick,
       ...rest
     } = props;
 
-    const [toolName, setToolName] = useState<string>(
-      title ?? part?.type?.split('-').slice(1).join('-'),
-    );
+    const toolName = title ?? (part ? getToolNameFromPart(part) : '');
+    const [detailPart, setDetailPart] = useState<ToolUIPart | undefined>();
+    const resolvedPart = detailPart ?? part;
+    const needsInlineDetail =
+      !!part?.toolCallId && INLINE_DETAIL_TOOLS.has(toolName);
+
+    useEffect(() => {
+      setDetailPart(undefined);
+    }, [part?.toolCallId, part?.state]);
+
+    useEffect(() => {
+      if (!needsInlineDetail || !threadId || !part?.toolCallId) return;
+      let cancelled = false;
+      loadToolCallDetail(threadId, part.toolCallId)
+        .then((detail) => {
+          if (!cancelled && detail && part) {
+            setDetailPart(hydrateToolPart(part, detail));
+          }
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }, [needsInlineDetail, threadId, part, part?.toolCallId, part?.state]);
+
+    const handleClick = async (event: React.MouseEvent<HTMLDivElement>) => {
+      onClick?.(event as any);
+      if (!part) return;
+      let nextPart = resolvedPart ?? part;
+      if (threadId && part.toolCallId) {
+        try {
+          const detail = await loadToolCallDetail(threadId, part.toolCallId);
+          if (detail) {
+            nextPart = hydrateToolPart(part, detail);
+            setDetailPart(nextPart);
+          }
+        } catch {
+          // Keep the slim summary if detail loading fails.
+        }
+      }
+      onToolMessageClick?.(nextPart);
+    };
     // const state = useMemo(() => {
     //   setToolName(part?.type?.split('-').slice(1).join('-'));
     //   return part?.state === 'output-available' &&
@@ -137,10 +203,14 @@ export const ToolMessage = React.forwardRef<ToolMessageRef, ToolMessageProps>(
     // }, [part?.state, part?.output?.code, part?.type]);
 
     const renderExtendContent = () => {
-      if (toolName === 'AskUserQuestion' && part?.state === 'input-available') {
+      if (!resolvedPart) return null;
+      if (
+        toolName === 'AskUserQuestion' &&
+        resolvedPart?.state === 'input-available'
+      ) {
         return (
           <AskUserQuestionMessage
-            part={part}
+            part={resolvedPart}
             suspendedData={suspendedData}
             onResume={onResume}
           />
@@ -148,50 +218,65 @@ export const ToolMessage = React.forwardRef<ToolMessageRef, ToolMessageProps>(
       } else if (toolName === 'CreatePlan') {
         return (
           <CreatePlanMessage
-            part={part}
+            part={resolvedPart}
             suspendedData={suspendedData}
             onResume={onResume}
           ></CreatePlanMessage>
         );
-      } else if (toolName === 'InteractiveHtml') {
+      } else if (
+        toolName === 'IntelligentUI' ||
+        toolName === 'InteractiveHtml'
+      ) {
         return (
-          <InteractiveHtmlMessage
-            part={part}
+          <IntelligentUIMessage
+            part={resolvedPart}
             suspendedData={suspendedData}
             onResume={onResume}
           />
         );
       } else if (toolName === 'TodoWrite') {
-        return <TodoWriteMessage part={part}></TodoWriteMessage>;
+        return <TodoWriteMessage part={resolvedPart}></TodoWriteMessage>;
       } else if (toolName === 'Write') {
-        return <WriteMessage part={part}></WriteMessage>;
+        return <WriteMessage part={resolvedPart}></WriteMessage>;
       } else if (
         toolName === 'GenerateImage' ||
         toolName === 'EditImage' ||
         toolName === 'RemoveBackground'
       ) {
-        return <GenerateImageMessage part={part}></GenerateImageMessage>;
+        return (
+          <GenerateImageMessage part={resolvedPart}></GenerateImageMessage>
+        );
       } else if (toolName === 'Message') {
         return (
-          <SendEventMessage threadId={threadId} part={part}></SendEventMessage>
+          <SendEventMessage
+            threadId={threadId}
+            part={resolvedPart}
+          ></SendEventMessage>
         );
       } else if (toolName === 'TextToSpeech') {
-        return <TextToSpeechMessage part={part} />;
+        return <TextToSpeechMessage part={resolvedPart} />;
       } else if (toolName === 'ListVoices') {
-        return <ListVoicesMessage part={part} />;
+        return <ListVoicesMessage part={resolvedPart} />;
       } else if (toolName === 'Vision') {
-        return <VisionMessage threadId={threadId} part={part}></VisionMessage>;
+        return (
+          <VisionMessage
+            threadId={threadId}
+            part={resolvedPart}
+          ></VisionMessage>
+        );
+      } else if (toolName === 'Exec') {
+        return <ExecMessage part={resolvedPart} />;
       } else if (
-        part?.state === 'output-available' &&
-        isObject(part?.output) &&
-        Object.keys(part?.output).length === 1
+        resolvedPart?.state === 'output-available' &&
+        isObject(resolvedPart?.output) &&
+        Object.keys(resolvedPart?.output).length === 1
       ) {
-        const key = Object.keys(part?.output)[0];
-        if (isArray(part?.output[key])) {
+        const key = Object.keys(resolvedPart?.output)[0];
+        if (isArray(resolvedPart?.output[key])) {
           return (
             <ChatMessageAttachments className="ml-0">
-              {isArray(part?.output[key]) &&
-                part?.output[key]?.map((item: any, i: number) => {
+              {isArray(resolvedPart?.output[key]) &&
+                resolvedPart?.output[key]?.map((item: any, i: number) => {
                   if (item.type === 'image') {
                     return (
                       <ChatMessageAttachment
@@ -209,25 +294,33 @@ export const ToolMessage = React.forwardRef<ToolMessageRef, ToolMessageProps>(
       return null;
     };
 
+    const displayDescription =
+      (part && getToolPartDisplayDescription(part)) ||
+      (part?.input && typeof part.input !== 'string'
+        ? getToolMessageDescription(toolName, part.input)
+        : undefined);
+
     return (
       <div className="flex flex-col">
-        <Badge
-          variant="secondary"
-          className={cn(
-            'not-prose mb-4 border cursor-pointer items-center flex flex-row',
-            className,
-          )}
-          {...rest}
-        >
-          {getStatusBadge(part, isSuspended)}
-          <span className="font-medium text-sm">{toolName}</span>
-          {part?.input && (
-            <span className=" ml-1 text-xs text-muted-foreground truncate max-w-[250px] block">
-              {getToolMessageDescription(toolName, part?.input)}
-            </span>
-          )}
-        </Badge>
-
+        {!hideHeader && part && (
+          <Badge
+            variant="secondary"
+            className={cn(
+              'not-prose mb-4 border cursor-pointer items-center flex flex-row',
+              className,
+            )}
+            onClick={handleClick}
+            {...rest}
+          >
+            {getStatusBadge(part, isSuspended)}
+            <span className="font-medium text-sm">{toolName}</span>
+            {displayDescription && (
+              <span className=" ml-1 text-xs text-muted-foreground truncate max-w-[250px] block">
+                {displayDescription}
+              </span>
+            )}
+          </Badge>
+        )}
         {renderExtendContent()}
       </div>
     );

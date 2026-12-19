@@ -24,6 +24,7 @@ export interface EditImageParams extends BaseToolParams {
 export class EditImage extends BaseTool {
   static readonly toolName = 'EditImage';
   id: string = 'EditImage';
+  displayDescription = 'prompt';
   description = `Edit a specific image file using a natural language prompt and optional reference images to guide the transformation.
 - If you need to remove the image background, make sure the prompt includes a description of a clean background.
 

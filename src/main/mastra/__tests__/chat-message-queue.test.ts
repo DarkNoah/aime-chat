@@ -29,7 +29,7 @@ function queuedMessage(
 
 describe('ChatMessageQueue', () => {
   it('resolves the new mode and keeps the legacy immediate flag compatible', () => {
-    expect(resolveChatMessageInjectionMode({})).toBe('after-session');
+    expect(resolveChatMessageInjectionMode({})).toBe('immediate');
     expect(resolveChatMessageInjectionMode({ immediate: true })).toBe(
       'immediate',
     );

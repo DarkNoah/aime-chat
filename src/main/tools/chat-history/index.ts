@@ -62,6 +62,7 @@ const formatThreadLine = (t: any) => {
 export class ChatHistoryList extends BaseTool {
   static readonly toolName = 'ChatHistoryList';
   id: string = 'ChatHistoryList';
+  displayDescription = undefined;
   description = `List recent chat threads (real user conversations). Use this first when you need to ingest recent user activity into the global memory wiki.
 By default, threads created by scheduled cron jobs are excluded so you never re-ingest your own runs.
 Returns normal threads separately from project threads. Threads belonging to the same project are grouped together.`;
@@ -189,6 +190,7 @@ Returns normal threads separately from project threads. Threads belonging to the
 export class ChatHistoryRead extends BaseTool {
   static readonly toolName = 'ChatHistoryRead';
   id: string = 'ChatHistoryRead';
+  displayDescription = 'threadId';
   description = `Read messages from a single chat thread by id. Returns plain text of user / assistant messages and brief tool-call summaries, oldest first. Use after ChatHistoryList to ingest a specific conversation. Cron-created threads are refused by default to prevent self-ingestion loops.`;
 
   inputSchema = z.object({
@@ -286,6 +288,7 @@ export class ChatHistoryRead extends BaseTool {
 export class ChatHistorySearch extends BaseTool {
   static readonly toolName = 'ChatHistorySearch';
   id: string = 'ChatHistorySearch';
+  displayDescription = 'query';
   description = `Keyword search across recent chat threads (normal and project threads). Space-separated keywords are fuzzy-matched (all keywords must appear, in any order) against message content, thread titles and project names. Matching excerpts are grouped per thread with its project info (if any), thread id and title. Use this to find prior mentions of a person, project or topic before deciding whether to update an existing wiki page.`;
 
   inputSchema = z.object({

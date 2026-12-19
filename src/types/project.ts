@@ -10,7 +10,6 @@ export type Project = {
   agentsMd?: string;
   defaultAgentId?: string;
   defaultModelId?: string;
-  defaultTools?: string[];
   defaultSubAgents?: string[];
   timelineEnabled?: boolean;
 };

@@ -111,6 +111,7 @@ const formatResultAsXlsx = (columns: string[], rows: Row[], savePath?: string): 
 export class LibSQLRun extends BaseTool {
   static readonly toolName = 'LibSQLRun';
   id: string = 'LibSQLRun';
+  displayDescription = 'sql';
   description = `Execute a SQL statement against a LibSQL/SQLite database.
 - Supports both "global" (application-level) and "local" (workspace-level) database scopes
 - Can execute any valid SQL statement: SELECT, INSERT, UPDATE, DELETE, CREATE TABLE, ALTER TABLE, DROP TABLE, etc.
@@ -218,6 +219,7 @@ export class LibSQLRun extends BaseTool {
 export class LibSQLListTable extends BaseTool {
   static readonly toolName = 'LibSQLListTable';
   id: string = 'LibSQLListTable';
+  displayDescription = 'scope';
   description = `List all tables in a LibSQL/SQLite database.
 - Returns the names and SQL definitions of all user-created tables
 - Useful for exploring database structure before running queries
@@ -262,6 +264,7 @@ export class LibSQLListTable extends BaseTool {
 export class LibSQLDescribeTable extends BaseTool {
   static readonly toolName = 'LibSQLDescribeTable';
   id: string = 'LibSQLDescribeTable';
+  displayDescription = 'scope';
   description = `Describe the schema of one or more tables in a LibSQL/SQLite database.
 - Accepts a single table name or an array of table names
 - Returns column names, types, default values, whether nullable, and primary key info for each table
@@ -348,6 +351,7 @@ const formatBytes = (bytes: number): string => {
 export class LibSQLDatabaseInfo extends BaseTool {
   static readonly toolName = 'LibSQLDatabaseInfo';
   id: string = 'LibSQLDatabaseInfo';
+  displayDescription = 'scope';
   description = `Display comprehensive information about a LibSQL/SQLite database.
 - Shows database file path, file size, SQLite version, and page size
 - Lists all tables with their row counts and column counts

@@ -27,6 +27,7 @@ Options:
     --path DIR         Project working directory for a project-scoped install;
                        omit for a global install
     --no-auto-load     Do not auto-load a global skill in every chat
+    --project          Download the whole GitHub project and keep its layout
 """
 
 import argparse
@@ -47,6 +48,8 @@ def main() -> int:
     parser.add_argument("--path", help="project working directory; omit for a global install")
     parser.add_argument("--no-auto-load", action="store_false", dest="auto_load",
                         help="do not auto-load a global skill in every chat")
+    parser.add_argument("--project", action="store_true",
+                        help="download the whole GitHub project and keep its layout")
     parser.set_defaults(auto_load=True)
     args = parser.parse_args()
 
@@ -69,6 +72,9 @@ def main() -> int:
         payload["path"] = args.path
     if not args.path:
         payload["autoLoad"] = args.auto_load
+    if args.project:
+        payload["importMode"] = "project"
+        payload["installAllSkills"] = not args.skill
 
     url = base.rstrip("/") + "/api/tools/import-skills"
     body = json.dumps(payload).encode("utf-8")

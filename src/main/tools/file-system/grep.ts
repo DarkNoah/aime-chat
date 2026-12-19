@@ -11,6 +11,7 @@ const MAX_LINE_LENGTH_TEXT_FILE = 2000;
 export class Grep extends BaseTool {
   static readonly toolName = 'Grep';
   id: string = 'Grep';
+  displayDescription = 'pattern';
   description: string = `A powerful search tool built on ripgrep
 
   Usage:
@@ -107,7 +108,11 @@ export class Grep extends BaseTool {
         ),
     })
     .strict();
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'ripgrep output in the selected output_mode, one result per line: matching lines, file paths or match counts. "No matches found" when nothing matches; may include a line-truncation reminder and a pagination note.',
+    );
   // requireApproval: true,
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,

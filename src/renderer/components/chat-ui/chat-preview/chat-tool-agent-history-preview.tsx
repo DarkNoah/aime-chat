@@ -11,11 +11,6 @@ import {
   MessageContent,
   MessageResponse,
 } from '../../ai-elements/message';
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from '../../ai-elements/reasoning';
 import { ToolMessage } from '../tool-message';
 import {
   ChatMessageAttachment,
@@ -126,23 +121,17 @@ export function ChatToolAgentHistoryPreview({
                 );
               }
 
-              if (part.type === 'reasoning' && part.text.trim()) {
-                return (
-                  <Reasoning
-                    defaultOpen={false}
-                    isStreaming={part.state === 'streaming'}
-                    key={`${message.id}-${index}`}
-                  >
-                    <ReasoningTrigger />
-                    <ReasoningContent>{part.text}</ReasoningContent>
-                  </Reasoning>
-                );
+              if (part.type === 'reasoning') {
+                return null;
               }
 
               if (part.type.startsWith('tool-')) {
                 return (
                   <ToolMessage
                     key={`${message.id}-${index}`}
+                    threadId={
+                      toolCallId ? getSubAgentThreadId(toolCallId) : undefined
+                    }
                     part={part as ToolUIPart}
                   />
                 );

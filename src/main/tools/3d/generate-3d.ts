@@ -23,6 +23,7 @@ export class Generate3D extends BaseTool {
   static readonly toolName = 'Generate3D';
 
   id = Generate3D.toolName;
+  displayDescription = 'prompt';
 
   description = `Generate a 3D model from text, one image, or 2–4 images of different views. Choose exactly one of prompt or images. Textures and PBR materials are always enabled.
 Select a 3D model in the tool configuration. Tripo H3.1 and P1.0 require Alibaba Beijing region.

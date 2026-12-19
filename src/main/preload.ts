@@ -422,6 +422,21 @@ const electronHandler = {
         resourceId,
         perPage,
         page,
+        slim: true,
+      }),
+    getToolCallDetail: ({
+      threadId,
+      toolCallId,
+      resourceId,
+    }: {
+      threadId: string;
+      toolCallId: string;
+      resourceId?: string;
+    }) =>
+      ipcRenderer.invoke(MastraChannel.GetToolCallDetail, {
+        threadId,
+        toolCallId,
+        resourceId,
       }),
     getUsage: ({
       threadId,
@@ -623,8 +638,6 @@ const electronHandler = {
       ipcRenderer.invoke(ToolChannel.AbortTool, id, toolName),
     toggleToolActive: (id: string) =>
       ipcRenderer.invoke(ToolChannel.ToggleToolActive, id),
-    setSkillAutoLoad: (data: { ids: string[]; autoLoad: boolean }) =>
-      ipcRenderer.invoke(ToolChannel.SetSkillAutoLoad, data),
     updateToolConfig: (id: string, value: any) =>
       ipcRenderer.invoke(ToolChannel.UpdateToolConfig, id, value),
     reconnectMCP: (id: string) =>
@@ -643,11 +656,13 @@ const electronHandler = {
       installAllSkills?: boolean;
       replaceSkillIds?: string[];
       isActive?: boolean;
-      autoLoad?: boolean;
       group?: string | null;
+      importMode?: 'skills' | 'project';
     }) => ipcRenderer.invoke(ToolChannel.ImportSkills, data),
-    previewGitSkill: (data: { gitUrl: string }) =>
-      ipcRenderer.invoke(ToolChannel.PreviewGitSkill, data),
+    previewGitSkill: (data: {
+      gitUrl: string;
+      importMode?: 'skills' | 'project';
+    }) => ipcRenderer.invoke(ToolChannel.PreviewGitSkill, data),
     searchSkills: (
       query: string,
       limit?: number,

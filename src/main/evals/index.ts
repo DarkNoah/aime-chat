@@ -382,7 +382,6 @@ class EvalsManager extends BaseManager {
         const requestContext = new RequestContext<ChatRequestContext>();
         requestContext.set('model', input.modelId);
         requestContext.set('agentId', input.agentId);
-        requestContext.set('tools', agentConfig.tools || []);
         requestContext.set('subAgents', agentConfig.subAgents || []);
         requestContext.set('threadId', evaluationThreadId);
         requestContext.set('resourceId', experimentResourceId);
@@ -391,7 +390,6 @@ class EvalsManager extends BaseManager {
 
         const agent = await agentManager.buildAgent(input.agentId, {
           modelId: input.modelId,
-          tools: agentConfig.tools,
           subAgents: agentConfig.subAgents,
           requestContext,
           maxRetries: 3,

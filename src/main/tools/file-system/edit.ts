@@ -7,6 +7,7 @@ import { needReadFile, updateFileModTime, formatCodeWithLineNumbers } from '.';
 export class Edit extends BaseTool {
   static readonly toolName = 'Edit';
   id: string = 'Edit';
+  displayDescription = 'file_path';
   description: string = `Performs exact string replacement in a file.
 
 - You must Read the file in this conversation before editing, or the call will fail.
@@ -26,7 +27,11 @@ export class Edit extends BaseTool {
       .default(false)
       .describe('Replace all occurences of old_string (default false)'),
   });
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'A confirmation that the file was updated; for a single replacement it includes a `cat -n` snippet of the edited region.',
+    );
   // requireApproval: true,
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,

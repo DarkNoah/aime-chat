@@ -29,7 +29,7 @@ import {
   IconTimeline,
 } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { PromptInputMessage } from '@/renderer/components/ai-elements/prompt-input';
 import { useChat } from '@/renderer/hooks/use-chat';
@@ -63,12 +63,20 @@ import type { ChatFileSelectionReference } from '@/renderer/lib/chat-file-select
 
 function ProjectsPage() {
   const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const threadParam = searchParams.get('thread');
+  const threadParamRef = useRef(threadParam);
+  threadParamRef.current = threadParam;
   const { setTitle, setTitleAction } = useHeader();
   const { t } = useTranslation();
   const isCompactWindow = useIsCompactWindow();
   const [showPreview, setShowPreview] = useState(true);
   const [project, setProject] = useState<Project | undefined>();
   const [threadId, setThreadId] = useState<any | undefined>();
+  const threadIdRef = useRef(threadId);
+  threadIdRef.current = threadId;
+  const loadedProjectIdRef = useRef<string | undefined>(undefined);
+  const threadChangeFromUrlRef = useRef(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const chatPanelRef = useRef<ChatPanelRef>(null);
   const handleAddImageToChat = useCallback((image: InlineChatImage) => {
@@ -86,6 +94,15 @@ function ProjectsPage() {
     console.log(data);
     setProject(data);
     setTitle(data?.title || '');
+    const projectChanged = loadedProjectIdRef.current !== id;
+    loadedProjectIdRef.current = id;
+    if (threadParamRef.current) {
+      setThreadId(threadParamRef.current);
+      return;
+    }
+    if (!projectChanged && threadIdRef.current) {
+      return;
+    }
     const res = await window.electron.mastra.getThreads({
       page: 0,
       size: 1,
@@ -97,6 +114,36 @@ function ProjectsPage() {
       setThreadId(undefined);
     }
   }, [id, setTitle]);
+
+  useEffect(() => {
+    loadedProjectIdRef.current = undefined;
+    setThreadId(threadParamRef.current ?? undefined);
+  }, [id]);
+
+  useEffect(() => {
+    if (threadParam && threadParam !== threadIdRef.current) {
+      threadChangeFromUrlRef.current = true;
+      setThreadId(threadParam);
+    }
+  }, [threadParam]);
+
+  useEffect(() => {
+    if (threadChangeFromUrlRef.current) {
+      threadChangeFromUrlRef.current = false;
+      return;
+    }
+    if (!threadId || threadParam === threadId) {
+      return;
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('thread', threadId);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [threadId, threadParam, setSearchParams]);
 
   useEffect(() => {
     getProject();
@@ -141,8 +188,6 @@ function ProjectsPage() {
         thread = await window.electron.mastra.getThread(threadId);
       } catch {}
     }
-    _options.tools ??= thread?.metadata?.tools;
-    _options.subAgents ??= thread?.metadata?.subAgents;
     _options.modedId ??= thread?.metadata?.model;
     _options.agentId ??= thread?.metadata?.agentId;
 
@@ -159,6 +204,14 @@ function ProjectsPage() {
     await window.electron.mastra.deleteThread(_threadId);
     if (_threadId === threadId) {
       setThreadId(undefined);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('thread');
+          return next;
+        },
+        { replace: true },
+      );
     }
   };
 

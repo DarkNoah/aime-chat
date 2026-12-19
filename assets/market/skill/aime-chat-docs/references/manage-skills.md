@@ -13,9 +13,9 @@ API 地址从环境变量 `AIME_CHAT_API_BASE_URL` 读取（例如 `http://local
 
 ## 使用范围
 
-全局 skill 安装在 Aime Chat 用户数据目录中。可通过环境变量 `AIME_CHAT_SKILL_PATH` 获得 Aime Chat skill 的放置目录。新导入的全局 skill 默认会自动载入，无需在聊天输入框下方手动选择；若不需要自动载入，传入 `autoLoad: false`（脚本参数为 `--no-auto-load`）。
+全局 skill 安装在 Aime Chat 用户数据目录中。可通过环境变量 `AIME_CHAT_SKILL_PATH` 获得 Aime Chat skill 的放置目录。从 GitHub 导入时，技能会保存到 `skills/<owner>/<repo>/<skill>/SKILL.md`；整项目导入会把完整仓库保存到 `skills/<owner>/<repo>/`。加载时会深度搜索这些目录中的 `SKILL.md`。新导入的全局 skill 默认会自动载入，无需在聊天输入框下方手动选择；若不需要自动载入，传入 `autoLoad: false`（脚本参数为 `--no-auto-load`）。
 
-项目 skill 安装在当前工作目录的 `.aime-chat/skills` 目录下。通过 API 导入项目 skill 时，传入 `--path "$PWD"`，Aime Chat 会自动复制 skill 文件夹并添加或修改 `.aime-chat/skills/skills.json`。
+项目 skill 安装在当前工作目录的 `.aime-chat/skills` 目录下，GitHub 来源同样使用 `<owner>/<repo>/<skill>` 结构。通过 API 导入项目 skill 时，传入 `--path "$PWD"`，Aime Chat 会自动复制 skill 文件夹并添加或修改 `.aime-chat/skills/skills.json`。
 
 ## 优先运行脚本
 
@@ -78,6 +78,15 @@ python scripts/import_skills.py \
 如果用户只给了仓库地址，先运行 `preview_git_skill.py` 列出仓库里的 skill 路径，然后询问用户是全部安装，还是只安装某一个 skill。
 
 用户选择后，把选中的路径通过 `--skill` 传入（每个路径一个 `--skill`）。如果用户确认全部安装，就把列出的所有路径都通过 `--skill` 传入。
+
+如果用户要保留整个 GitHub 项目的目录结构和共享资源，使用整项目导入：
+
+```bash
+python scripts/import_skills.py \
+  --repo-or-url https://github.com/resciencelab/opc-skills \
+  --project \
+  --skill skills/reddit
+```
 
 ## 导入 skill 打包文件
 

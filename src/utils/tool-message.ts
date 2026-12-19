@@ -1,4 +1,7 @@
 export const getToolMessageDescription = (toolName: string, input: any) => {
+  if (typeof input === 'string') {
+    return input;
+  }
   switch (toolName) {
     case 'Skill':
       return input?.skill_id;
@@ -33,6 +36,8 @@ export const getToolMessageDescription = (toolName: string, input: any) => {
       return '#' + input?.taskId;
     case 'Vision':
       return input?.prompt;
+    case 'Exec':
+      return input?.code;
     case 'LibSQLListTable':
     case 'LibSQLDatabaseInfo':
       return input?.scope;

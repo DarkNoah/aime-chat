@@ -32,4 +32,20 @@ describe('getChatInputSubmitState', () => {
       status: 'ready',
     });
   });
+
+  it('keeps the stop button while a queued message is locked in the input', () => {
+    expect(getChatInputSubmitState('streaming', true, true)).toEqual({
+      disabled: false,
+      showSecondaryStop: false,
+      status: 'streaming',
+    });
+  });
+
+  it('disables send while a queued message is locked before streaming starts', () => {
+    expect(getChatInputSubmitState('submitted', true, true)).toEqual({
+      disabled: true,
+      showSecondaryStop: false,
+      status: 'submitted',
+    });
+  });
 });

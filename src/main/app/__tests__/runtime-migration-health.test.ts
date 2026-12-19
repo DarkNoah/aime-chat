@@ -146,7 +146,7 @@ it('still refuses migration when a real Python environment cannot start', async 
   expect(fs.existsSync(destination)).toBe(false);
 });
 
-it('installs Agent Browser with a new isolated npm cache', async () => {
+it('does not reinstall a leftover Agent Browser runtime', async () => {
   const browser = path.join(source, 'agent-browser/node_modules/agent-browser');
   await fs.promises.mkdir(path.join(browser, 'bin'), { recursive: true });
   await fs.promises.writeFile(
@@ -158,17 +158,12 @@ it('installs Agent Browser with a new isolated npm cache', async () => {
     JSON.stringify({ version: '0.20.0' }),
   );
   const plan = await prepareRuntimeVerification(source, destination, run);
+  await fs.promises.mkdir(destination);
   await plan.install();
-  expect(run).toHaveBeenCalledWith(
-    expect.stringContaining('agent-browser@0.20.0'),
-    expect.objectContaining({
-      env: expect.objectContaining({
-        npm_config_cache: path.join(destination, '.install-cache/npm'),
-        npm_config_offline: 'false',
-        npm_config_prefer_online: 'true',
-      }),
-    }),
+  expect(run.mock.calls.some(([command]) => String(command).includes('agent-browser'))).toBe(
+    false,
   );
+  expect(fs.existsSync(path.join(destination, 'agent-browser'))).toBe(false);
 });
 
 it('rejects a downloaded runtime with a different version', async () => {

@@ -61,6 +61,7 @@ import {
   ensurePythonRuntimeEnvironment,
   scheduleCodeExecutionPackageCacheWarmup,
   runtimeManager,
+  removeObsoleteAgentBrowserRuntime,
 } from './runtime';
 import { fstat } from 'fs';
 import path from 'path';
@@ -180,6 +181,7 @@ class AppManager extends BaseManager {
     )?.value;
     const resolvedRuntimePath = initializeRuntimeDirectory(runtimePath);
     runtimeManager.restoreMigration(settings.find((setting) => setting.id === 'runtimeMigration')?.value);
+    await removeObsoleteAgentBrowserRuntime(resolvedRuntimePath);
     if (!runtimePath) {
       await this.settingsRepository.upsert(
         new Settings('runtimePath', resolvedRuntimePath), ['id'],

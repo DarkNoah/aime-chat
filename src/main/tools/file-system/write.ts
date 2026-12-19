@@ -8,6 +8,7 @@ import { needReadFile, updateFileModTime } from '.';
 export class Write extends BaseTool {
   static readonly toolName = 'Write';
   id: string = 'Write';
+  displayDescription = 'file_path';
   description: string = `Writes a file to the local filesystem, overwriting if one exists.
 
 When to use: creating a new file, or fully replacing one you've already Read. Overwriting an existing file you haven't Read will fail. For partial changes, use Edit instead.`;
@@ -22,7 +23,11 @@ When to use: creating a new file, or fully replacing one you've already Read. Ov
       mode: z.enum(['append', 'overwrite']).optional().default('overwrite'),
     })
     .strict();
-  outputSchema = z.string();
+  outputSchema = z
+    .string()
+    .describe(
+      'A confirmation containing the saved file path inside a <file> tag.',
+    );
   // requireApproval: true,
   execute = async (
     inputData: z.infer<typeof this.inputSchema>,

@@ -25,6 +25,7 @@ export interface GenerateImageParams extends BaseToolParams {
 export class GenerateImage extends BaseTool {
   static readonly toolName = 'GenerateImage';
   id: string = 'GenerateImage';
+  displayDescription = 'prompt';
   description = `Generate a image from a text prompt.
 - If you need to remove the image background, the prompt need to include a "clean background" keyword.
 

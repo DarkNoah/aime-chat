@@ -501,7 +501,7 @@ function SkillDetail({
   onDeleted: () => void;
 }) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState<'toggle' | 'auto' | 'update' | null>(null);
+  const [busy, setBusy] = useState<'toggle' | 'update' | null>(null);
   const skillName = useSkillDisplayName();
   const skillGroupName = useSkillGroupName();
   const displayName = skillName(skill);
@@ -625,19 +625,6 @@ function SkillDetail({
                 run('toggle', () => window.electron.tools.toggleToolActive(skill.id))
               }
             />
-            <LabeledSwitch
-              label={t('tools.auto_load')}
-              checked={Boolean(skill.autoLoad)}
-              disabled={busy !== null}
-              onCheckedChange={(autoLoad) =>
-                run('auto', () =>
-                  window.electron.tools.setSkillAutoLoad({
-                    ids: [skill.id],
-                    autoLoad,
-                  }),
-                )
-              }
-            />
             {skill.source ? (
               <Button
                 variant="outline"
@@ -671,7 +658,6 @@ function SkillDetail({
             {skill.description}
           </Transl>
         ) : null}
-        <p className="text-xs text-muted-foreground">{t('tools.auto_load_hint')}</p>
       </DetailHeader>
 
       {infoRows.length > 0 ? (
