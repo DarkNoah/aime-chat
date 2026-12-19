@@ -52,7 +52,7 @@ export class Exec extends BaseTool<ExecParams> {
 
   id = 'Exec';
 
-  displayDescription = undefined;
+  displayDescription = 'code';
 
   description = `Run JavaScript in a fresh, isolated QuickJS sandbox to orchestrate tools, call MCP tools and drive this chat thread's built-in browser.
 Pass plain JavaScript in "code" (no Markdown fences). Top-level await, static import and await import() work.
@@ -70,7 +70,7 @@ Browser: import * as browser from 'browser' (or import { goto, snapshot, click }
 - wait(ms) sleeps; wait(target, { state?, timeout? }) waits for an element; wait({ text | url | load, timeout? }) waits for text, a URL substring or a load state.
 - evaluate(fn | expression, arg?) runs JavaScript in the page and returns its JSON result. screenshot({ target?, fullPage? }) returns a JPEG data URL: image(await browser.screenshot()).
 - Actions return undefined, or { dialog: { type, message } } / { fileChooser } when the page opened one; answer with dialog({ accept?, promptText?, files? }).
-- Network capture: await browser.start({ clear? }) records requests and responses of the thread's tabs (including the user's own clicks) until browser.stop(). list({ query?, url?, method?, status?, resourceType?, state?, tabId?, limit?, offset? }) returns { active, total, requests } newest first; query searches URLs, headers and bodies case-insensitively. read(id) returns headers and bodies. Records expire after 15 minutes; credentials are redacted and only textual bodies up to 64 KB are kept.
+- Network capture: await browser.start({ clear? }) records requests and responses of the thread's tabs (including the user's own clicks) until browser.stop(). list({ query?, url?, method?, status?, resourceType?, state?, tabId?, limit?, offset? }) returns { active, total, requests } newest first; query searches URLs, headers and bodies case-insensitively. read(id) returns headers and bodies. Records expire after 15 minutes; credentials are redacted and textual bodies, including scripts and stylesheets, are kept up to 64 KB.
 
 Other imports: node:fs/promises (readFile, writeFile, appendFile, readdir, stat, mkdir) and node:path, with relative paths resolved against the workspace. Buffer, process, require, timers, fetch and other Node APIs are unavailable.
 Limits: ${EXEC_LIMITS.memoryBytes / 1024 / 1024} MiB memory, ${EXEC_LIMITS.cpuMs} ms of synchronous CPU time, ${EXEC_LIMITS.calls} tool/module calls (${EXEC_LIMITS.concurrentCalls} concurrent), 8 MiB file reads. timeout_ms bounds the whole script (default ${DEFAULT_TIMEOUT_MS / 1000} s).

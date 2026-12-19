@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 
 
-RUNTIMES = ("uv", "bun", "node", "paddleOcr", "qwenAudio", "agentBrowser")
+RUNTIMES = ("uv", "bun", "node", "paddleOcr", "qwenAudio")
 
 
 def positive_number(value):

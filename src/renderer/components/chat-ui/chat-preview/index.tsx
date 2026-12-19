@@ -236,6 +236,7 @@ export const ChatPreview = React.forwardRef<ChatPreviewRef, ChatPreviewProps>(
           >
             <ChatToolResultPreview
               part={part}
+              threadId={threadId}
               title={part?.type?.split('-').slice(1).join('-')}
             />
           </div>

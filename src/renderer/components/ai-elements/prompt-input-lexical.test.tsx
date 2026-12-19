@@ -79,8 +79,8 @@ const slashItems: PromptInputSlashItem[] = [
     instant: true,
   },
   {
-    id: 'skill:local:agent-browser',
-    label: 'Agent Browser',
+    id: 'skill:local:browser',
+    label: 'Browser',
     description: 'Browse websites with the installed skill.',
     group: 'skills',
   },
@@ -158,16 +158,16 @@ describe('PromptInputTextarea mentions', () => {
           selected={false}
           item={{
             trigger: '/',
-            value: 'skill:local:agent-browser',
-            displayValue: 'Agent Browser',
+            value: 'skill:local:browser',
+            displayValue: 'Browser',
             data: {
-              displayLabel: 'Agent Browser',
+              displayLabel: 'Browser',
               description: 'Browse websites with the installed skill.',
               mentionKind: 'skill',
             },
           }}
-          itemValue="skill:local:agent-browser"
-          label="Agent Browser"
+          itemValue="skill:local:browser"
+          label="Browser"
         />
       </SlashMentionMenu>,
     );
@@ -184,7 +184,7 @@ describe('PromptInputTextarea mentions', () => {
   it('restores a matching skill command as a friendly tag with canonical text', async () => {
     const handleSubmit = jest.fn();
     const renderInput = (items: PromptInputSlashItem[]) => (
-      <PromptInputProvider initialInput="/skill:local:agent-browser open example.com">
+      <PromptInputProvider initialInput="/skill:local:browser open example.com">
         <PromptInput onSubmit={handleSubmit}>
           <PromptInputTextarea slashItems={items} />
           <button type="submit">Send</button>
@@ -198,14 +198,14 @@ describe('PromptInputTextarea mentions', () => {
     expect(container.querySelector('[data-beautiful-mention]')).toBeNull();
     rerender(renderInput(slashItems));
 
-    expect(await screen.findByText('/Agent Browser')).toBeTruthy();
+    expect(await screen.findByText('/Browser')).toBeTruthy();
 
     await waitFor(() => {
       expect(
         container
           .querySelector('[data-beautiful-mention]')
           ?.getAttribute('data-beautiful-mention'),
-      ).toBe('/skill:local:agent-browser');
+      ).toBe('/skill:local:browser');
     });
     expect(screen.getByText('open example.com')).toBeTruthy();
 
@@ -213,7 +213,7 @@ describe('PromptInputTextarea mentions', () => {
     await waitFor(() => {
       expect(handleSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
-          text: '/skill:local:agent-browser open example.com',
+          text: '/skill:local:browser open example.com',
         }),
         expect.anything(),
       );

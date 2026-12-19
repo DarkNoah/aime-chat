@@ -1,5 +1,5 @@
 ---
-name: agent-browser
+name: browser
 description: Browser automation for AI agents through the Exec tool's browser module. Use when the user needs to interact with websites, including navigating pages, filling forms, clicking buttons, taking screenshots, extracting data, inspecting network requests and responses, testing web apps, or automating any browser task. Triggers include requests to "open a website", "fill out a form", "click a button", "take a screenshot", "scrape data from a page", "capture the API calls", "test this web app", "login to a site", "automate browser actions", or any task requiring programmatic web interaction.
 autoInstall: true
 allowed-tools: Exec
@@ -57,8 +57,8 @@ text(await browser.read(requests[0].id));
 
 `list()` filters by `query` (case-insensitive search in URLs, headers and bodies),
 `url`, `method`, `status`, `resourceType`, `state`, `tabId`, `limit` and `offset`.
-Credentials are redacted, only textual bodies up to 64 KB are kept, and records
-expire after 15 minutes.
+Credentials are redacted, textual bodies including scripts and stylesheets are
+kept up to 64 KB, and records expire after 15 minutes.
 
 ## Dialogs and uploads
 

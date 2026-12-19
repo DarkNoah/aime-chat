@@ -98,6 +98,48 @@ describe('slim-ui-messages', () => {
     expect(getCachedToolCallDetail('thread-1', 'call-2')?.output).toEqual({
       content: 'secret',
     });
+    expect(getCachedToolCallDetail('thread-1', 'call-2')?.errorText).toBeUndefined();
+
+    slimUiMessageChunk('thread-1', {
+      type: 'tool-output-available',
+      toolCallId: 'call-2',
+      output: null,
+    });
+    expect(getCachedToolCallDetail('thread-1', 'call-2')?.output).toEqual({
+      content: 'secret',
+    });
+  });
+
+  it('does not treat successful string tool output as errorText', () => {
+    slimUiMessageChunk('thread-1', {
+      type: 'tool-output-available',
+      toolCallId: 'call-ok',
+      output: 'Command running in background with ID: abc',
+    });
+
+    expect(getCachedToolCallDetail('thread-1', 'call-ok')?.errorText).toBeUndefined();
+
+    const messages = slimUiMessages(
+      [
+        {
+          id: 'm-ok',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-Bash',
+              toolCallId: 'call-ok-2',
+              state: 'output-available',
+              input: { command: 'ls' },
+              output: 'file list',
+            },
+          ],
+        } as any,
+      ],
+      'thread-ok',
+    );
+
+    expect((messages[0].parts[0] as any).errorText).toBeUndefined();
+    expect(getCachedToolCallDetail('thread-ok', 'call-ok-2')?.errorText).toBeUndefined();
   });
 
   it('slims persisted UI messages without dropping text parts', () => {

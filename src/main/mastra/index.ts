@@ -657,8 +657,14 @@ class MastraManager extends BaseManager {
       toolCallId,
       toolName: cached?.toolName || fromDb?.toolName || '',
       state: cached?.state || fromDb?.state,
-      input: cached?.input !== undefined ? cached.input : fromDb?.input,
-      output: cached?.output !== undefined ? cached.output : fromDb?.output,
+      input:
+        cached?.input !== undefined && typeof cached.input !== 'string'
+          ? cached.input
+          : fromDb?.input,
+      output:
+        cached?.output !== undefined && cached.output !== null
+          ? cached.output
+          : fromDb?.output,
       errorText:
         cached?.errorText !== undefined ? cached.errorText : fromDb?.errorText,
     };

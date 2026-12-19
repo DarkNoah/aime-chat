@@ -7,7 +7,6 @@ import { runCommand } from '../../utils/shell';
 import { getRuntimeDirectory, setRuntimeDirectory } from '../runtime-directory';
 import { inspectManagedPythonRuntime } from '../python-runtime-environment';
 import {
-  agentBrowser,
   bun,
   node,
   paddleOcr,
@@ -90,7 +89,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   files.clear();
   setRuntimeDirectory(root);
-  for (const state of [uv, bun, node, paddleOcr, qwenAudio, agentBrowser]) {
+  for (const state of [uv, bun, node, paddleOcr, qwenAudio]) {
     Object.assign(state, {
       status: 'not_installed',
       installed: false,
@@ -208,7 +207,7 @@ it('registers the four routes and lists refreshed status, dependencies and capab
   files.add(bunPath);
   const { data, error } = await invoke('get', 'list');
   expect(error).toBeUndefined();
-  expect(data).toHaveLength(6);
+  expect(data).toHaveLength(5);
   expect(data.find((entry) => entry.id === 'bun')).toMatchObject({
     installed: true,
     version: '1.3.0',
@@ -229,7 +228,7 @@ it.each(['false', '0'])(
   async (refresh) => {
     expect(
       (await invoke('get', 'list', { query: { refresh } })).data,
-    ).toHaveLength(6);
+    ).toHaveLength(5);
     expect(runCommand).not.toHaveBeenCalled();
   },
 );
@@ -359,30 +358,6 @@ it('reports a failed install instead of returning an apparently successful HTTP 
   expect(bun.status).toBe('not_installed');
 });
 
-it('installs the Agent Browser CLI without downloading a separate Chromium', async () => {
-  jest.mocked(runCommand).mockImplementation(async (command) => {
-    if (command === 'node --version') return commandResult(0, 'v22.0.0');
-    if (command === 'npm --version') return commandResult(0, '10.0.0');
-    if (command === `npm install --prefix "${path.join(root, 'agent-browser')}" agent-browser`) {
-      files.add(path.join(root, 'agent-browser/node_modules/agent-browser/bin/agent-browser.js'));
-      return commandResult();
-    }
-    if (String(command).includes('agent-browser.js') && String(command).endsWith(' -V'))
-      return commandResult(0, 'agent-browser 1.0.0');
-    return commandResult(1);
-  });
-  const { error } = await invoke('post', 'install', {
-    body: { pkg: 'agentBrowser' },
-  });
-  expect(error).toBeUndefined();
-  expect(agentBrowser.installed).toBe(true);
-  expect(runCommand).toHaveBeenCalledWith(
-    `npm install --prefix "${path.join(root, 'agent-browser')}" agent-browser`,
-    expect.any(Object),
-  );
-  expect(runCommand).not.toHaveBeenCalledWith('agent-browser install');
-});
-
 it('installs and detects the PyTorch audio runtime on Linux', async () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { value: 'linux' });
@@ -481,18 +456,9 @@ it('uninstalls UV and managed Python without deleting dependent environments or 
   expect(qwenAudio.installed).toBe(false);
 });
 
-it('aborts reinstallation when npm fails to remove Agent Browser', async () => {
-  jest.mocked(runCommand).mockImplementation(async (command) => {
-    if (command === 'node --version') return commandResult(0, 'v22.0.0');
-    if (command === 'npm --version') return commandResult(0, '10.0.0');
-    return commandResult(1);
-  });
-  const { error } = await invoke('post', 'reinstall', {
+it('rejects Agent Browser as an unknown runtime package', async () => {
+  const { error } = await invoke('post', 'install', {
     body: { pkg: 'agentBrowser' },
   });
-  expect(error.message).toContain('Failed to uninstall');
-  expect(runCommand).not.toHaveBeenCalledWith(
-    'npm install -g agent-browser',
-    undefined,
-  );
+  expect(error.message).toContain('Unknown runtime package');
 });

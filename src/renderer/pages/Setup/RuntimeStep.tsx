@@ -20,7 +20,6 @@ import {
   Check,
   Terminal,
   Package,
-  ScanText,
   FolderOpen,
 } from 'lucide-react';
 import { Spinner } from '@/renderer/components/ui/spinner';
@@ -41,7 +40,7 @@ interface SetupStepProps {
   onSkip?: () => void;
 }
 
-type RuntimeKey = 'uv' | 'node' | 'paddleOcr';
+type RuntimeKey = 'uv' | 'node';
 
 interface RuntimeDefinition {
   key: RuntimeKey;
@@ -66,16 +65,9 @@ const RUNTIME_DEFINITIONS: RuntimeDefinition[] = [
     icon: Terminal,
     iconClassName: 'bg-green-600/10 text-green-600',
   },
-  {
-    key: 'paddleOcr',
-    label: 'PaddleOCR',
-    descriptionKey: 'setup.runtime.paddle_ocr_desc',
-    icon: ScanText,
-    iconClassName: 'bg-blue-500/10 text-blue-500',
-  },
 ];
 
-const INSTALL_ORDER: RuntimeKey[] = ['uv', 'paddleOcr', 'node'];
+const INSTALL_ORDER: RuntimeKey[] = ['uv', 'node'];
 const INSTALL_TOAST_ID = 'setup-runtime-install';
 
 let activeRuntimeInstall: Promise<void> | null = null;
@@ -101,7 +93,7 @@ async function installSelectedRuntimes(
     );
 
     try {
-      // PaddleOCR depends on UV, so this queue must remain sequential.
+      // Install selected runtimes one at a time.
       // eslint-disable-next-line no-await-in-loop
       const result = (await window.electron.app.installRuntime(
         pkg,
@@ -156,7 +148,6 @@ function RuntimeStep({ onNext, onBack, onSkip }: SetupStepProps) {
   const [selected, setSelected] = useState<Record<RuntimeKey, boolean>>({
     uv: false,
     node: false,
-    paddleOcr: false,
   });
 
   useEffect(() => {
@@ -180,9 +171,6 @@ function RuntimeStep({ onNext, onBack, onSkip }: SetupStepProps) {
           node:
             data.node?.status !== 'installed' &&
             data.node?.status !== 'installing',
-          paddleOcr:
-            data.paddleOcr?.status !== 'installed' &&
-            data.paddleOcr?.status !== 'installing',
         });
       } catch {
         if (active) {
@@ -208,20 +196,7 @@ function RuntimeStep({ onNext, onBack, onSkip }: SetupStepProps) {
     runtimeInfo?.[key]?.status === 'installing';
 
   const handleSelectionChange = (key: RuntimeKey, checked: boolean) => {
-    setSelected((previous) => {
-      const next = { ...previous, [key]: checked };
-
-      // PaddleOCR is installed through UV. Keep the dependency selection valid
-      // without making users discover the relationship after a failed install.
-      if (key === 'paddleOcr' && checked && !isInstalled('uv')) {
-        next.uv = true;
-      }
-      if (key === 'uv' && !checked && !isInstalled('uv')) {
-        next.paddleOcr = false;
-      }
-
-      return next;
-    });
+    setSelected((previous) => ({ ...previous, [key]: checked }));
   };
 
   const selectedPackages = INSTALL_ORDER.filter(

@@ -92,19 +92,28 @@ function bodyType(headers: Record<string, string>) {
 const isJson = (type: string) =>
   type === 'application/json' || type.endsWith('+json');
 
-/** Only textual API and document bodies are kept; scripts, styles and binaries are noise for the model. */
+const TEXT_APPLICATION_TYPES = new Set([
+  'application/javascript',
+  'application/x-javascript',
+  'application/ecmascript',
+  'application/x-ecmascript',
+  'application/typescript',
+  'application/xml',
+  'application/graphql',
+  'application/x-www-form-urlencoded',
+  'application/sql',
+]);
+
+/** Keep textual bodies, including scripts and stylesheets; omit binaries and downloads. */
 function bodyPolicy(headers: Record<string, string>) {
   if (headers['content-disposition']?.toLowerCase().includes('attachment'))
     return 'download';
   const type = bodyType(headers);
   if (
     isJson(type) ||
-    type === 'application/x-www-form-urlencoded' ||
-    type === 'application/xml' ||
+    type.startsWith('text/') ||
     type.endsWith('+xml') ||
-    type === 'application/graphql' ||
-    (type.startsWith('text/') &&
-      !['text/css', 'text/javascript', 'text/event-stream'].includes(type))
+    TEXT_APPLICATION_TYPES.has(type)
   )
     return undefined;
   return type ? `content type ${type}` : 'unknown content type';
@@ -416,6 +425,8 @@ export class NetworkRecorder {
 
   private reads = 0;
 
+  private readonly readWaiters: Array<() => void> = [];
+
   private readonly log: NetworkLog;
 
   constructor(log: NetworkLog) {
@@ -562,16 +573,14 @@ export class NetworkRecorder {
         if (omitted) body = { omitted };
         else if (Number(headers['content-length']) > MAX_BODY_READ_BYTES)
           body = { omitted: 'size limit' };
-        else if (this.reads >= MAX_BODY_READS)
-          body = { omitted: 'capture busy' };
         else {
-          this.reads += 1;
+          await this.acquireRead();
           try {
             body = decodeBody(await response.body(), headers);
           } catch {
             body = { omitted: 'response unavailable' };
           } finally {
-            this.reads -= 1;
+            this.releaseRead();
           }
         }
       }
@@ -583,6 +592,20 @@ export class NetworkRecorder {
         ? { responseBody: body.text, responseBodyTruncated: body.truncated }
         : { responseBodyOmitted: body.omitted }),
     });
+  }
+
+  private async acquireRead() {
+    while (this.reads >= MAX_BODY_READS) {
+      await new Promise<void>((resolve) => {
+        this.readWaiters.push(resolve);
+      });
+    }
+    this.reads += 1;
+  }
+
+  private releaseRead() {
+    this.reads -= 1;
+    this.readWaiters.shift()?.();
   }
 }
 

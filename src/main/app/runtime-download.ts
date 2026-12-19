@@ -15,7 +15,7 @@ export function runtimeVersion(output: string) {
   const version = output
     .trim()
     .match(
-      /^(?:uv\s+|agent-browser\s+)?v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/i,
+      /^(?:uv\s+)?v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/i,
     )?.[1];
   if (!version)
     throw new Error('RUNTIME_MIGRATION_VERIFY_FAILED: Invalid runtime version');

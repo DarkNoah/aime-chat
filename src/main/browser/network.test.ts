@@ -55,7 +55,20 @@ describe('network redaction', () => {
     });
   });
 
-  it('keeps only textual bodies within the size limit', () => {
+  it('keeps textual bodies within the size limit', () => {
+    expect(
+      decodeBody(Buffer.from('console.log(1)'), {
+        'content-type': 'application/javascript',
+      }),
+    ).toEqual({ text: 'console.log(1)' });
+    expect(
+      decodeBody(Buffer.from('body{color:red}'), { 'content-type': 'text/css' }),
+    ).toEqual({ text: 'body{color:red}' });
+    expect(
+      decodeBody(Buffer.from('export const n = 1'), {
+        'content-type': 'text/javascript; charset=utf-8',
+      }),
+    ).toEqual({ text: 'export const n = 1' });
     expect(
       decodeBody(Buffer.from('x'), { 'content-type': 'image/png' }),
     ).toEqual({ omitted: 'content type image/png' });
@@ -181,13 +194,18 @@ describe('NetworkRecorder', () => {
       failure: () => null,
       existingResponse: () => response,
     } as unknown as Request;
-    const respond = (status: number, body: string) => {
+    const respond = (
+      status: number,
+      body: string,
+      contentType = 'application/json',
+      readBody?: () => Promise<Buffer>,
+    ) => {
       response = {
         request: () => request,
         status: () => status,
         statusText: () => 'OK',
-        headers: () => ({ 'content-type': 'application/json' }),
-        body: async () => Buffer.from(body),
+        headers: () => ({ 'content-type': contentType }),
+        body: readBody ?? (async () => Buffer.from(body)),
       } as unknown as Response;
       return response;
     };
@@ -237,5 +255,88 @@ describe('NetworkRecorder', () => {
       fakeRequest({ url: 'https://api.example.com/after' }).request,
     );
     expect(network.list('thread').total).toBe(1);
+  });
+
+  it('keeps script and stylesheet response bodies', async () => {
+    const network = new NetworkLog();
+    const recorder = new NetworkRecorder(network);
+    const page = Object.assign(new EventEmitter(), {
+      requests: async () => [],
+      isClosed: () => false,
+    });
+    recorder.track('thread', 't1', page as unknown as Page);
+    network.start('thread');
+
+    const script = fakeRequest({ url: 'https://cdn.example.com/app.js' });
+    page.emit('request', script.request);
+    page.emit(
+      'response',
+      script.respond(200, 'console.log(1)', 'application/javascript'),
+    );
+    page.emit('requestfinished', script.request);
+
+    const style = fakeRequest({ url: 'https://cdn.example.com/app.css' });
+    page.emit('request', style.request);
+    page.emit('response', style.respond(200, 'body{color:red}', 'text/css'));
+    page.emit('requestfinished', style.request);
+
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(network.read('thread', 'r1')).toMatchObject({
+      responseBody: 'console.log(1)',
+    });
+    expect(network.read('thread', 'r2')).toMatchObject({
+      responseBody: 'body{color:red}',
+    });
+  });
+
+  it('waits for a free body-read slot instead of dropping the body', async () => {
+    const network = new NetworkLog();
+    const recorder = new NetworkRecorder(network);
+    const page = Object.assign(new EventEmitter(), {
+      requests: async () => [],
+      isClosed: () => false,
+    });
+    recorder.track('thread', 't1', page as unknown as Page);
+    network.start('thread');
+
+    const releases: Array<() => void> = [];
+    for (let i = 0; i < 9; i += 1) {
+      const pending = fakeRequest({
+        url: `https://api.example.com/item/${i}`,
+      });
+      page.emit('request', pending.request);
+      page.emit(
+        'response',
+        pending.respond(200, `{"i":${i}}`, 'application/json', () => {
+          return new Promise((resolve) => {
+            releases.push(() => resolve(Buffer.from(`{"i":${i}}`)));
+          });
+        }),
+      );
+      page.emit('requestfinished', pending.request);
+    }
+
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    expect(releases).toHaveLength(8);
+
+    releases[0]();
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    expect(releases).toHaveLength(9);
+
+    releases.slice(1).forEach((release) => release());
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(network.read('thread', 'r9')).toMatchObject({
+      responseBody: '{"i":8}',
+    });
   });
 });

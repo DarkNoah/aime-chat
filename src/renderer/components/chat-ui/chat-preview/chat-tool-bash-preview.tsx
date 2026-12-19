@@ -115,14 +115,16 @@ export const ChatToolBashPreview = React.forwardRef<
       timeout,
       run_in_background = false,
       env = {},
-    } = (part?.input as {
+    } = (part?.input && typeof part.input === 'object'
+      ? part.input
+      : {}) as {
       command?: string;
       directory?: string;
       description?: string;
       timeout?: number;
       run_in_background?: boolean;
       env?: Record<string, string>;
-    }) || {};
+    };
 
     // Check if still running (input available but no output yet)
     const isRunning = useMemo(() => {
@@ -162,6 +164,8 @@ export const ChatToolBashPreview = React.forwardRef<
     const error = parsedOutput?.error;
     const exitCode = parsedOutput?.exitCode;
     const signal = parsedOutput?.signal;
+    const rawOutput =
+      !stdout && typeof part?.output === 'string' ? part.output : undefined;
 
     // Get short directory name for display
     const shortDir = useMemo(() => {
@@ -307,6 +311,19 @@ export const ChatToolBashPreview = React.forwardRef<
                 )}
               >
                 {stdout}
+              </pre>
+            </div>
+          )}
+
+          {rawOutput && (
+            <div className="pt-3 ">
+              <pre
+                className={cn(
+                  'text-xs whitespace-pre-wrap break-all',
+                  'text-zinc-300 dark:text-zinc-400',
+                )}
+              >
+                {rawOutput}
               </pre>
             </div>
           )}

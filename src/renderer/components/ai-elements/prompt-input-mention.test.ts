@@ -17,13 +17,13 @@ const slashItems: PromptInputSlashItem[] = [
     instant: true,
   },
   {
-    id: 'skill:local:agent-browser',
-    label: 'Agent Browser',
+    id: 'skill:local:browser',
+    label: 'Browser',
     group: 'skills',
   },
   {
-    id: 'skill:local:agent-browser-pro',
-    label: 'Agent Browser Pro',
+    id: 'skill:local:browser-pro',
+    label: 'Browser Pro',
     group: 'skills',
   },
 ];
@@ -33,33 +33,33 @@ describe('findMatchingSkillSlashItem', () => {
     expect(findInstantSlashItem('compact', slashItems)?.id).toBe('compact');
     expect(findInstantSlashItem('goal', slashItems)).toBeUndefined();
     expect(
-      findInstantSlashItem('skill:local:agent-browser', slashItems),
+      findInstantSlashItem('skill:local:browser', slashItems),
     ).toBeUndefined();
     expect(findInstantSlashItem('missing', slashItems)).toBeUndefined();
   });
 
   it('matches a complete skill slash command', () => {
     expect(
-      findMatchingSkillSlashItem('/skill:local:agent-browser', slashItems),
+      findMatchingSkillSlashItem('/skill:local:browser', slashItems),
     ).toMatchObject({
-      id: 'skill:local:agent-browser',
-      label: 'Agent Browser',
+      id: 'skill:local:browser',
+      label: 'Browser',
     });
   });
 
   it('keeps matching when the skill command is followed by a prompt', () => {
     expect(
       findMatchingSkillSlashItem(
-        '/skill:local:agent-browser open example.com',
+        '/skill:local:browser open example.com',
         slashItems,
       )?.id,
-    ).toBe('skill:local:agent-browser');
+    ).toBe('skill:local:browser');
   });
 
   it('does not turn partial skills or built-in commands into skill tags', () => {
     expect(
       findMatchingSkillSlashItem(
-        '/skill:local:agent-browser-preview',
+        '/skill:local:browser-preview',
         slashItems,
       ),
     ).toBeUndefined();
@@ -69,9 +69,9 @@ describe('findMatchingSkillSlashItem', () => {
   it('prefers the longest matching skill id', () => {
     expect(
       findMatchingSkillSlashItem(
-        '/skill:local:agent-browser-pro do the work',
+        '/skill:local:browser-pro do the work',
         slashItems,
       )?.id,
-    ).toBe('skill:local:agent-browser-pro');
+    ).toBe('skill:local:browser-pro');
   });
 });

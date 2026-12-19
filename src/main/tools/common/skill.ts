@@ -17,6 +17,7 @@ import { getWorkspaceSkills } from '@/main/utils/skills';
 import { getDataPath } from '@/main/utils';
 import { Tools } from '@/entities/tools';
 import { readSkillPackageMetadata } from '@/main/utils/skill-metadata';
+import { discoverSkillDirectories } from '@/main/utils/skill-discovery';
 
 export interface SkillToolParams extends BaseToolParams {
   /** Skill ids the agent may launch; omitted means every globally enabled skill. */
@@ -203,6 +204,8 @@ export class SkillManager {
           ),
         source: tool.value?.source,
         repo: tool.value?.repo,
+        installMode: tool.value?.installMode,
+        projectRoot: tool.value?.projectRoot,
       };
     });
   }
@@ -216,15 +219,11 @@ export class SkillManager {
       return [];
     }
     const skillList: SkillInfo[] = [];
+    const discovered = await discoverSkillDirectories(skillsPath);
 
-    const mds = await fg('**/SKILL.md', {
-      cwd: skillsPath,
-      absolute: true,
-    });
-
-    for (const md of mds) {
-      const skillName = path.basename(path.dirname(md));
-      const skillPath = path.dirname(md);
+    for (const discoveredSkill of discovered) {
+      const skillName = discoveredSkill.name;
+      const skillPath = discoveredSkill.path;
       const metadata = await readSkillPackageMetadata(skillPath);
       delete metadata.content;
       const skill = {
@@ -233,6 +232,8 @@ export class SkillManager {
         name: metadata.name || skillName,
         description: metadata.description || '',
         path: skillPath,
+        installMode: discoveredSkill.projectRoot ? 'project' : undefined,
+        projectRoot: discoveredSkill.projectRoot,
       } as SkillInfo;
       let localSkill: Tools | undefined = await toolsManager.toolsRepository.findOne({
         where: {
@@ -249,6 +250,12 @@ export class SkillManager {
       localSkill.value = {
         ...localSkill.value,
         path: skill.path,
+        installMode:
+          discoveredSkill.projectRoot
+            ? 'project'
+            : localSkill.value?.installMode,
+        projectRoot:
+          discoveredSkill.projectRoot || localSkill.value?.projectRoot,
       };
       await toolsManager.toolsRepository.save(localSkill);
 
@@ -378,6 +385,8 @@ export class SkillManager {
           path: skillPath,
           source: source,
           repo,
+          installMode: localSkill.value?.installMode,
+          projectRoot: localSkill.value?.projectRoot,
           type: ToolType.SKILL,
           isActive: localSkill.isActive,
         };
@@ -391,6 +400,8 @@ export class SkillManager {
           path: skillPath,
           source,
           repo,
+          installMode: localSkill.value?.installMode,
+          projectRoot: localSkill.value?.projectRoot,
           type: ToolType.SKILL,
           isActive: localSkill.isActive,
         };
@@ -411,12 +422,15 @@ export class SkillManager {
           type: ToolType.SKILL,
         },
       });
-      const skillPath = path.join(
-        app.getPath('userData'),
-        'skills',
-        localSkill.id.split(':')[1],
-      );
-      if (fs.existsSync(skillPath)) {
+      const skillPath =
+        localSkill.value?.projectRoot ||
+        localSkill.value?.path ||
+        path.join(
+          app.getPath('userData'),
+          'skills',
+          localSkill.id.split(':').pop() as string,
+        );
+      if (skillPath && fs.existsSync(skillPath)) {
         await fs.promises.rm(skillPath, { recursive: true });
       }
       // await toolsManager.toolsRepository.delete(id);
@@ -461,18 +475,16 @@ ${content}`;
           .on('error', reject);
       });
 
-      // 查找 SKILL.md 文件（兼容大小写）
-      const files = await fg('**/skill.md', {
-        cwd: tempDir,
-        caseSensitiveMatch: false,
-        absolute: true,
-      });
-
-      if (files.length !== 1) {
-        throw new Error('SKILL.md not found in the zip file');
+      const discovered = await discoverSkillDirectories(tempDir);
+      if (discovered.length !== 1) {
+        throw new Error(
+          discovered.length === 0
+            ? 'SKILL.md not found in the zip file'
+            : 'Zip file contains multiple skills',
+        );
       }
 
-      const sourcePath = path.dirname(files[0]);
+      const sourcePath = discovered[0].path;
       const metadata = await readSkillPackageMetadata(sourcePath);
       delete metadata.content;
       if (savePath) {

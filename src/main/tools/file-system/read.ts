@@ -34,6 +34,7 @@ import { ProviderType } from '@/types/provider';
 import sharp from 'sharp';
 import { readTextFileRange } from './text-file-reader';
 import { isSystemOcrSupported } from '@/main/utils/system-ocr';
+import { DEFAULT_PADDLEOCR_JS_MODEL_REF } from '@/main/ocr/paddleocr-js-models';
 import { toReadModelOutput } from './read-model-output';
 
 
@@ -609,7 +610,7 @@ Usage:
       !defaultOcr ||
       (defaultOcr === systemOcrModel && !isSystemOcrSupported())
     ) {
-      defaultOcr = `${ProviderType.LOCAL}/PP-OCRv6_small`;
+      defaultOcr = DEFAULT_PADDLEOCR_JS_MODEL_REF;
     }
 
 

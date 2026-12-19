@@ -63,6 +63,22 @@ describe('discoverMarketSkillPackages', () => {
     );
   });
 
+  it('discovers nested SKILL.md files deeper than a group folder', async () => {
+    const nestedSkill = path.join(marketPath, 'team', 'office', 'review');
+    await fs.promises.mkdir(nestedSkill, { recursive: true });
+    await fs.promises.writeFile(
+      path.join(nestedSkill, 'SKILL.md'),
+      '---\nname: review\ndescription: Nested skill\n---\n',
+    );
+
+    await expect(discoverMarketSkillPackages(marketPath)).resolves.toEqual([
+      expect.objectContaining({
+        id: 'review',
+        group: 'team',
+      }),
+    ]);
+  });
+
   it('supports a URL-only package configured by SKILL.md', async () => {
     const skillPath = path.join(marketPath, 'remote-skill');
     await fs.promises.mkdir(skillPath, { recursive: true });

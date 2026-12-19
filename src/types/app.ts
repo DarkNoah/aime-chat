@@ -257,9 +257,4 @@ export interface RuntimeInfo {
     dir?: string;
     version?: string;
   };
-  agentBrowser: {
-    status: 'installed' | 'not_installed' | 'installing' | undefined;
-    installed: boolean;
-    version?: string;
-  }
 }

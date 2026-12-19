@@ -70,10 +70,6 @@ function createRuntimeInfo(overrides: Partial<RuntimeInfo> = {}): RuntimeInfo {
       status: 'not_installed',
       installed: false,
     },
-    agentBrowser: {
-      status: 'not_installed',
-      installed: false,
-    },
     ...overrides,
   };
 }
@@ -93,10 +89,9 @@ describe('RuntimeStep', () => {
       canChange: true,
     }));
     showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });
-    installRuntime.mockImplementation(async (pkg: string) => ({
+    installRuntime.mockImplementation(async () => ({
       status: 'installed',
       installed: true,
-      mode: pkg === 'paddleOcr' ? 'default' : undefined,
     }));
 
     Object.defineProperty(window, 'electron', {
@@ -117,33 +112,25 @@ describe('RuntimeStep', () => {
     render(<RuntimeStep onNext={jest.fn()} />);
 
     const uv = await screen.findByRole('checkbox', { name: 'select UV' });
-    const paddleOcr = screen.getByRole('checkbox', {
-      name: 'select PaddleOCR',
-    });
 
     expect(uv).toBeChecked();
-    expect(paddleOcr).toBeChecked();
+    expect(
+      screen.queryByRole('checkbox', { name: 'select PaddleOCR' }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('checkbox', { name: 'select Node.js' }),
     ).not.toBeInTheDocument();
     expect(screen.getByText('setup.runtime.installed')).toBeInTheDocument();
   });
 
-  it('keeps the PaddleOCR and UV dependency selection valid', async () => {
+  it('lets users uncheck UV independently', async () => {
     render(<RuntimeStep onNext={jest.fn()} />);
 
     const uv = await screen.findByRole('checkbox', { name: 'select UV' });
-    const paddleOcr = screen.getByRole('checkbox', {
-      name: 'select PaddleOCR',
-    });
 
     fireEvent.click(uv);
     expect(uv).not.toBeChecked();
-    expect(paddleOcr).not.toBeChecked();
-
-    fireEvent.click(paddleOcr);
-    expect(uv).toBeChecked();
-    expect(paddleOcr).toBeChecked();
+    expect(screen.getByRole('button', { name: 'common.next' })).toBeEnabled();
   });
 
   it('saves the directory before continuing and installs in dependency order', async () => {
@@ -151,13 +138,13 @@ describe('RuntimeStep', () => {
     render(<RuntimeStep onNext={onNext} />);
 
     const continueButton = await screen.findByRole('button', {
-      name: /install 2 and continue/i,
+      name: /install 1 and continue/i,
     });
     fireEvent.click(continueButton);
 
     await waitFor(() => {
       expect(onNext).toHaveBeenCalledTimes(1);
-      expect(installRuntime).toHaveBeenCalledTimes(2);
+      expect(installRuntime).toHaveBeenCalledTimes(1);
       expect(mockedToast.success).toHaveBeenCalled();
     });
     expect(setRuntimeDirectory).toHaveBeenCalledWith(
@@ -167,20 +154,11 @@ describe('RuntimeStep', () => {
       installRuntime.mock.invocationCallOrder[0],
     );
 
-    expect(installRuntime).toHaveBeenNthCalledWith(1, 'uv');
-    expect(installRuntime).toHaveBeenNthCalledWith(2, 'paddleOcr');
-    expect(mockedToast.loading).toHaveBeenNthCalledWith(
-      1,
-      'installing UV 1/2',
-      {
-        id: 'setup-runtime-install',
-      },
-    );
-    expect(mockedToast.loading).toHaveBeenNthCalledWith(
-      2,
-      'installing PaddleOCR 2/2',
-      { id: 'setup-runtime-install' },
-    );
+    expect(installRuntime).toHaveBeenCalledWith('uv');
+    expect(installRuntime).not.toHaveBeenCalledWith('paddleOcr');
+    expect(mockedToast.loading).toHaveBeenCalledWith('installing UV 1/1', {
+      id: 'setup-runtime-install',
+    });
   });
 
   it('prefills the installation directory and supports selection and cancellation', async () => {
@@ -209,7 +187,7 @@ describe('RuntimeStep', () => {
     await waitFor(() => expect(showOpenDialog).toHaveBeenCalledTimes(2));
     expect(input).toHaveValue('/Volumes/Data/运行 环境');
     fireEvent.click(
-      screen.getByRole('button', { name: /install 2 and continue/i }),
+      screen.getByRole('button', { name: /install 1 and continue/i }),
     );
     await waitFor(() => expect(mockedToast.success).toHaveBeenCalled());
     expect(setRuntimeDirectory).toHaveBeenCalledWith('/Volumes/Data/运行 环境');
@@ -228,7 +206,7 @@ describe('RuntimeStep', () => {
       },
     );
     fireEvent.click(
-      screen.getByRole('button', { name: /install 2 and continue/i }),
+      screen.getByRole('button', { name: /install 1 and continue/i }),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'setup.runtime.directory_save_error',
@@ -247,12 +225,11 @@ describe('RuntimeStep', () => {
       .mockResolvedValueOnce(
         createRuntimeInfo({
           uv: { status: 'installed', installed: true },
-          paddleOcr: { status: 'installed', installed: true, mode: 'default' },
         }),
       );
     render(<RuntimeStep onNext={onNext} />);
     fireEvent.click(
-      await screen.findByRole('button', { name: /install 2 and continue/i }),
+      await screen.findByRole('button', { name: /install 1 and continue/i }),
     );
     await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1));
     expect(getRuntimeInfo).toHaveBeenLastCalledWith(true);

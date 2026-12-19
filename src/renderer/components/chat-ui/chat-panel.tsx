@@ -24,7 +24,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ChatChangedType,
   ChatEvent,
-  type ChatMessageInjectionMode,
   ChatPreviewData,
   ChatPreviewType,
   ChatSubmitOptions,
@@ -47,8 +46,6 @@ import {
   CopyIcon,
   MessageSquareIcon,
   RefreshCwIcon,
-  SendIcon,
-  XIcon,
 } from 'lucide-react';
 import { Agent } from '@/types/agent';
 import {
@@ -110,7 +107,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useThreadStore } from '@/renderer/store/use-thread-store';
 import { eventBus } from '@/renderer/lib/event-bus';
 import { Button } from '../ui/button';
-import { Badge } from '../ui/badge';
 import { ChatEmpty, TemplateItem } from './chat-empty';
 import { WindowModeToggle } from './window-mode-toggle';
 import {
@@ -142,15 +138,6 @@ type ChatMessageItemProps = {
   onToolMessageClick?: (toolMessage: ToolUIPart) => void;
 };
 
-type PendingChatSubmit = {
-  id: string;
-  message: PromptInputMessage;
-  uiMessage: UIMessage;
-  options: ChatSubmitOptions;
-  createdAt: number;
-  immediate?: boolean;
-};
-
 type ChatRetryState = {
   attempt: number;
   maxRetries: number;
@@ -162,38 +149,6 @@ const EMPTY_MESSAGES: UIMessage[] = [];
 
 const isRenderableMessagePart = (part: any) =>
   part.type === 'text' || part.type.startsWith('tool-');
-
-const getSelectionFileName = (path: string) =>
-  path
-    .replace(/[\\/]+$/, '')
-    .split(/[\\/]/)
-    .pop() || path;
-
-const getPendingMessageSummary = (text?: string) => {
-  if (!text) return 'Sent with attachments';
-
-  const segments = parseChatFileSelectionSegments(text);
-  if (!segments.some((segment) => segment.type === 'file-selection')) {
-    return text;
-  }
-
-  const plainText = segments
-    .filter((segment) => segment.type === 'text')
-    .map((segment) => segment.text)
-    .join(' ')
-    .trim();
-  if (plainText) return plainText;
-
-  return segments
-    .filter((segment) => segment.type === 'file-selection')
-    .map(({ reference }) => {
-      const name = getSelectionFileName(reference.sourcePath);
-      return reference.startLine === undefined
-        ? name
-        : `${name} ${reference.startLine}\u2013${reference.endLine}`;
-    })
-    .join(', ');
-};
 
 const getUserMessageCreatedAtMs = (message: UIMessage) => {
   const createdAt = (message.metadata as any)?.createdAt;
@@ -615,10 +570,8 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
     const [requireToolApproval, setRequireToolApproval] = useState(false);
     const [suggestions, setSuggestions] = useState<string[] | undefined>();
     const [historyMessages, setHistoryMessages] = useState<UIMessage[]>([]);
-    const [pendingSubmits, setPendingSubmits] = useState<PendingChatSubmit[]>(
-      [],
-    );
-    const pendingSubmitsRef = useRef<PendingChatSubmit[]>([]);
+    const [queuedMessageId, setQueuedMessageId] = useState<string | null>(null);
+    const queuedMessageIdRef = useRef<string | null>(null);
     const [fetching, setFetching] = useState(false);
     const liveMessages = threadState?.messages ?? EMPTY_MESSAGES;
     const isChatInProgress =
@@ -826,11 +779,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       chatInputRef.current?.setGoal(_goal);
     };
 
-    const syncPendingSubmits = useCallback((items: PendingChatSubmit[]) => {
-      pendingSubmitsRef.current = items;
-      setPendingSubmits(items);
-    }, []);
-
     const buildPendingUIMessage = useCallback(
       (id: string, message: PromptInputMessage): UIMessage =>
         ({
@@ -847,92 +795,44 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       [],
     );
 
+    const unlockQueuedInput = useCallback(() => {
+      queuedMessageIdRef.current = null;
+      setQueuedMessageId(null);
+    }, []);
+
+    const consumeQueuedInput = useCallback(() => {
+      chatInputRef.current?.clearInput();
+      chatInputRef.current?.attachmentsClear();
+      unlockQueuedInput();
+    }, [unlockQueuedInput]);
+
     const enqueuePendingSubmit = useCallback(
-      async (message: PromptInputMessage, options: ChatSubmitOptions) => {
+      async (
+        id: string,
+        message: PromptInputMessage,
+        options: ChatSubmitOptions,
+      ) => {
         if (!threadId) {
-          return;
+          return false;
         }
 
-        const id = nanoid();
         const uiMessage = buildPendingUIMessage(id, message);
-        const pending: PendingChatSubmit = {
-          id,
-          message,
-          uiMessage,
-          options,
-          createdAt: Date.now(),
-          immediate: false,
-        };
-        syncPendingSubmits([...pendingSubmitsRef.current, pending]);
         try {
           await window.electron.mastra.enqueuePendingMessage({
             id,
             chatId: threadId,
             message: uiMessage,
             options,
-            injectionMode: 'after-session',
+            injectionMode: 'immediate',
           });
+          return true;
         } catch (err) {
-          syncPendingSubmits(
-            pendingSubmitsRef.current.filter((item) => item.id !== id),
-          );
+          unlockQueuedInput();
           toast.error(err instanceof Error ? err.message : String(err));
+          return false;
         }
       },
-      [buildPendingUIMessage, syncPendingSubmits, threadId],
-    );
-
-    const removePendingSubmit = useCallback(
-      (id: string) => {
-        syncPendingSubmits(
-          pendingSubmitsRef.current.filter((item) => item.id !== id),
-        );
-        if (threadId) {
-          window.electron.mastra.removePendingMessage(threadId, id);
-        }
-      },
-      [syncPendingSubmits, threadId],
-    );
-
-    const setPendingInjectionMode = useCallback(
-      async (id: string, injectionMode: ChatMessageInjectionMode) => {
-        if (!threadId) {
-          return;
-        }
-
-        const item = pendingSubmitsRef.current.find(
-          (pending) => pending.id === id,
-        );
-        if (!item) {
-          return;
-        }
-
-        const status = useThreadStore.getState().threadStates[threadId]?.status;
-        if (status === 'streaming' || status === 'submitted') {
-          syncPendingSubmits(
-            pendingSubmitsRef.current.map((pending) =>
-              pending.id === id
-                ? { ...pending, immediate: injectionMode === 'immediate' }
-                : pending,
-            ),
-          );
-          await window.electron.mastra.enqueuePendingMessage({
-            id,
-            chatId: threadId,
-            message: item.uiMessage,
-            options: item.options,
-            injectionMode,
-          });
-          return;
-        }
-
-        syncPendingSubmits(
-          pendingSubmitsRef.current.filter((pending) => pending.id !== id),
-        );
-        await window.electron.mastra.removePendingMessage(threadId, id);
-        sendMessage(threadId, item.message, item.options);
-      },
-      [sendMessage, syncPendingSubmits, threadId],
+      [buildPendingUIMessage, threadId, unlockQueuedInput],
     );
 
     const handleSubmit = async (
@@ -950,12 +850,26 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       const hasAttachments = Boolean(message.files?.length);
 
       if (!(hasText || hasAttachments)) {
-        return;
+        return false;
       }
       if (!options?.model) {
         toast.error('Please select a model');
-        return;
+        return false;
       }
+      if (queuedMessageIdRef.current) {
+        return false;
+      }
+
+      const shouldQueue =
+        Boolean(threadId) &&
+        (threadState?.status === 'streaming' ||
+          threadState?.status === 'submitted');
+      const queuedId = shouldQueue ? nanoid() : undefined;
+      if (queuedId) {
+        queuedMessageIdRef.current = queuedId;
+        setQueuedMessageId(queuedId);
+      }
+
       function blobToBase64(blob) {
         return new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -966,10 +880,18 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       }
       // clearError();
 
-      for (const file of message.files || []) {
-        const response = await fetch(file.url);
-        const blob = await response.blob();
-        file.url = (await blobToBase64(blob)) as string;
+      try {
+        for (const file of message.files || []) {
+          const response = await fetch(file.url);
+          const blob = await response.blob();
+          file.url = (await blobToBase64(blob)) as string;
+        }
+      } catch (err) {
+        if (queuedId) {
+          unlockQueuedInput();
+        }
+        toast.error(err instanceof Error ? err.message : String(err));
+        return false;
       }
 
       const body: ChatSubmitOptions = {
@@ -989,18 +911,17 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       };
       if (threadId) {
         console.log(inputMessage, body);
-        if (
-          threadState?.status === 'streaming' ||
-          threadState?.status === 'submitted'
-        ) {
-          await enqueuePendingSubmit(inputMessage, body);
-        } else {
-          sendMessage(threadId, inputMessage, body);
+        if (queuedId) {
+          await enqueuePendingSubmit(queuedId, inputMessage, body);
+          return false;
         }
+        sendMessage(threadId, inputMessage, body);
         chatInputRef.current?.attachmentsClear();
       } else {
         onSubmit?.(inputMessage, body);
       }
+
+      return undefined;
 
       // if (!threadId) {
       //   return;
@@ -1030,7 +951,7 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       setSuggestions(undefined);
       setRequireToolApproval(false);
       setHistoryMessages([]);
-      syncPendingSubmits([]);
+      unlockQueuedInput();
       exitReplay();
     };
 
@@ -1173,11 +1094,8 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
           data: { chatId: string; id: string };
         }) => {
           if (event.data.chatId !== threadId) return;
-          syncPendingSubmits(
-            pendingSubmitsRef.current.filter(
-              (item) => item.id !== event.data.id,
-            ),
-          );
+          if (event.data.id !== queuedMessageIdRef.current) return;
+          consumeQueuedInput();
         };
         window.electron.ipcRenderer.on(
           ChatEvent.ChatPendingMessageConsumed,
@@ -1233,6 +1151,7 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       projectId,
       appInfo?.defaultModel?.model,
       appInfo?.defaultAgent,
+      consumeQueuedInput,
     ]);
 
     const handleShowHistory = async () => {
@@ -1482,85 +1401,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
               onSpeedUp={replay.speedUp}
             />
           ) : null}
-          {pendingSubmits.length > 0 && (
-            <div className="rounded-lg border bg-background/95 p-2 shadow-sm">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <ClockIcon className="size-3.5" />
-                  <span>待发送</span>
-                  <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
-                    {pendingSubmits.length}
-                  </Badge>
-                </div>
-                <span className="text-[11px] text-muted-foreground">
-                  可选择即时注入或会话结束后注入
-                </span>
-              </div>
-              <div className="flex max-h-28 flex-col gap-1 overflow-y-auto">
-                {pendingSubmits.map((item, index) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5 text-xs"
-                  >
-                    <Badge
-                      variant="outline"
-                      className="h-5 shrink-0 px-1.5 text-[10px]"
-                    >
-                      #{index + 1}
-                    </Badge>
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                      {getPendingMessageSummary(item.message.text)}
-                    </span>
-                    {(item.message.files?.length ?? 0) > 0 && (
-                      <span className="shrink-0 text-[11px] text-muted-foreground">
-                        {item.message.files?.length} files
-                      </span>
-                    )}
-                    {item.immediate && (
-                      <span className="shrink-0 text-[11px] text-primary">
-                        即时
-                      </span>
-                    )}
-                    <Button
-                      type="button"
-                      variant={item.immediate ? 'secondary' : 'ghost'}
-                      size="icon"
-                      className="size-6 shrink-0"
-                      title="即时注入"
-                      aria-label="即时注入"
-                      onClick={() =>
-                        setPendingInjectionMode(item.id, 'immediate')
-                      }
-                    >
-                      <SendIcon className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={!item.immediate ? 'secondary' : 'ghost'}
-                      size="icon"
-                      className="size-6 shrink-0"
-                      title="会话结束后注入"
-                      aria-label="会话结束后注入"
-                      onClick={() =>
-                        setPendingInjectionMode(item.id, 'after-session')
-                      }
-                    >
-                      <ClockIcon className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-6 shrink-0"
-                      onClick={() => removePendingSubmit(item.id)}
-                    >
-                      <XIcon className="size-3.5" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
           <ChatInput
             onClearMessages={handleClearMessages}
             showModelSelect
@@ -1576,6 +1416,7 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
             onSubmit={handleSubmit}
             onAbort={handleAbort}
             onGoalChange={handleGoalChanged}
+            locked={Boolean(queuedMessageId)}
             status={threadState?.status}
             className="flex-1 h-full"
           ></ChatInput>

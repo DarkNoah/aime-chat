@@ -1,7 +1,6 @@
 /* eslint-disable no-await-in-loop, no-restricted-syntax, no-continue */
 import fs from 'fs';
 import path from 'path';
-import { getManagedAgentBrowserEntry } from './agent-browser-runtime';
 import {
   downloadRuntimeBinary,
   runtimeVersion,
@@ -37,9 +36,7 @@ export type RuntimeMigrationVerification = {
   snapshots: [string, PythonSnapshot][];
   binaries: string[];
   realSource: string;
-  agentBrowser?: boolean;
   binaryVersions?: Record<string, string>;
-  agentBrowserVersion?: string;
   freshInstall?: boolean;
 };
 
@@ -109,24 +106,12 @@ export async function verifyMigratedRuntime(
     );
     if (fs.existsSync(pip)) await run(`"${pip}" --version`);
   }
-  const browser = getManagedAgentBrowserEntry(target);
-  if (data.agentBrowser || fs.existsSync(browser)) {
-    const version = await run(`node "${browser}" -V`);
-    if (
-      data.agentBrowserVersion &&
-      runtimeVersion(version) !== data.agentBrowserVersion
-    )
-      throw new Error(
-        'RUNTIME_MIGRATION_VERIFY_FAILED: Agent Browser version changed',
-      );
-  }
 }
 
 export async function prepareRuntimeVerification(
   source: string,
   destination: string,
   run: Run,
-  globalAgentBrowser?: string,
 ) {
   const realSource = fs.existsSync(source) ? fs.realpathSync(source) : source;
   const snapshots = new Map<string, PythonSnapshot>();
@@ -180,29 +165,11 @@ export async function prepareRuntimeVerification(
     binaries.push(name);
     binaryVersions[name] = runtimeVersion(await run(`"${binary}" --version`));
   }
-  const localBrowser = path.dirname(
-    path.dirname(getManagedAgentBrowserEntry(source)),
-  );
-  const browserDirectory = fs.existsSync(getManagedAgentBrowserEntry(source))
-    ? localBrowser
-    : globalAgentBrowser;
-  const agentBrowserVersion = browserDirectory
-    ? runtimeVersion(
-        JSON.parse(
-          await fs.promises.readFile(
-            path.join(browserDirectory, 'package.json'),
-            'utf8',
-          ),
-        ).version,
-      )
-    : undefined;
   const verificationData: RuntimeMigrationVerification = {
     snapshots: [...snapshots.entries()],
     binaries,
     binaryVersions,
     realSource,
-    agentBrowser: !!browserDirectory,
-    agentBrowserVersion,
     freshInstall: true,
   };
   return {
@@ -220,10 +187,6 @@ export async function prepareRuntimeVerification(
         UV_PYTHON_DOWNLOADS: 'automatic',
         PIP_NO_CACHE_DIR: '1',
         PIP_CACHE_DIR: path.join(stagingCache, 'pip'),
-        npm_config_cache: path.join(stagingCache, 'npm'),
-        npm_config_offline: 'false',
-        npm_config_prefer_offline: 'false',
-        npm_config_prefer_online: 'true',
       };
       for (const name of binaries) {
         await downloadRuntimeBinary(
@@ -291,14 +254,6 @@ export async function prepareRuntimeVerification(
           );
         }
         await fs.promises.unlink(requirementsFile);
-      }
-      if (agentBrowserVersion) {
-        const directory = path.join(destination, 'agent-browser');
-        await fs.promises.mkdir(directory, { recursive: true });
-        await run(
-          `npm install --prefix "${directory}" --prefer-online --no-audit --no-fund agent-browser@${agentBrowserVersion}`,
-          { env, timeout: 30 * 60_000 },
-        );
       }
       await fs.promises.rm(stagingCache, { recursive: true, force: true });
     },

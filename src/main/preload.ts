@@ -657,9 +657,12 @@ const electronHandler = {
       replaceSkillIds?: string[];
       isActive?: boolean;
       group?: string | null;
+      importMode?: 'skills' | 'project';
     }) => ipcRenderer.invoke(ToolChannel.ImportSkills, data),
-    previewGitSkill: (data: { gitUrl: string }) =>
-      ipcRenderer.invoke(ToolChannel.PreviewGitSkill, data),
+    previewGitSkill: (data: {
+      gitUrl: string;
+      importMode?: 'skills' | 'project';
+    }) => ipcRenderer.invoke(ToolChannel.PreviewGitSkill, data),
     searchSkills: (
       query: string,
       limit?: number,

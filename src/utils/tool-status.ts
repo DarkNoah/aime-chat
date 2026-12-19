@@ -57,7 +57,7 @@ export function getToolErrorText(
 
   const record = asRecord(parseOutput(output));
   if (!record) {
-    return typeof output === 'string' && output.trim() ? output : undefined;
+    return undefined;
   }
 
   if (typeof record.message === 'string' && record.message.trim()) {

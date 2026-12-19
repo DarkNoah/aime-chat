@@ -34,8 +34,8 @@ function packTar(files: { name: string; data: Buffer }[]) {
 }
 
 describe('paddleocr.js models', () => {
-  it('recognizes the three PP-OCRv6 tiers and defaults to small', () => {
-    expect(DEFAULT_PADDLEOCR_JS_MODEL).toBe('PP-OCRv6_small');
+  it('recognizes the three PP-OCRv6 tiers and defaults to structure small', () => {
+    expect(DEFAULT_PADDLEOCR_JS_MODEL).toBe('PP-OCRv6-structure_small');
     expect(isPaddleOcrJsModel('PP-OCRv6_tiny')).toBe(true);
     expect(isPaddleOcrJsModel('PP-OCRv6_small')).toBe(true);
     expect(isPaddleOcrJsModel('PP-OCRv6_medium')).toBe(true);

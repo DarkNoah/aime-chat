@@ -1,5 +1,10 @@
 /* eslint-disable camelcase */
-import React, { ForwardedRef, useCallback } from 'react';
+import React, {
+  ForwardedRef,
+  useCallback,
+  useEffect,
+  useState,
+} from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card';
 import { isArray, isObject, isString } from '@/utils/is';
 import { Streamdown } from '../../ai-elements/streamdown';
@@ -8,6 +13,10 @@ import { cn } from '@/renderer/lib/utils';
 import { Alert, AlertTitle } from '../../ui/alert';
 import { AlertCircleIcon } from 'lucide-react';
 import { ToolUIPart } from 'ai';
+import {
+  hydrateToolPart,
+  loadToolCallDetail,
+} from '@/renderer/lib/tool-call-detail';
 import { Label } from '../../ui/label';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
@@ -27,6 +36,7 @@ import {
 } from '../chat-message-attachment';
 import { ChatToolGenerateImagePreview } from './chat-tool-generate-image-preview';
 import { ChatToolBashPreview } from './chat-tool-bash-preview';
+import { ChatToolExecPreview } from './chat-tool-exec-preview';
 import { ChatToolAgentHistoryPreview } from './chat-tool-agent-history-preview';
 import { ChatToolKnowledgeBaseSearchPreview } from './chat-tool-knowledge-base-search-preview';
 import { ChatToolKnowledgeBaseGetItemPreview } from './chat-tool-knowledge-base-get-item-preview';
@@ -131,6 +141,7 @@ function FilePreview({ children }: { children?: React.ReactNode }) {
 export type ChatToolResultPreviewProps = {
   title?: string;
   part?: ToolUIPart;
+  threadId?: string;
   className?: string;
 };
 
@@ -141,9 +152,28 @@ export const ChatToolResultPreview = React.forwardRef<
   ChatToolResultPreviewProps
 >(
   (
-    { part, title, className }: ChatToolResultPreviewProps,
+    { part: incomingPart, title, className, threadId }: ChatToolResultPreviewProps,
     ref: ForwardedRef<ChatToolResultPreviewRef>,
   ) => {
+    const [resolvedPart, setResolvedPart] = useState<ToolUIPart | undefined>(
+      incomingPart,
+    );
+    useEffect(() => {
+      setResolvedPart(incomingPart);
+      if (!threadId || !incomingPart?.toolCallId) return;
+      let cancelled = false;
+      loadToolCallDetail(threadId, incomingPart.toolCallId)
+        .then((detail) => {
+          if (!cancelled && detail && incomingPart) {
+            setResolvedPart(hydrateToolPart(incomingPart, detail));
+          }
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }, [threadId, incomingPart, incomingPart?.toolCallId, incomingPart?.state]);
+    const part = resolvedPart;
     const toolName = part?.type?.split('-').slice(1).join('-');
     const { resolvedTheme } = useTheme();
     const renderResult = () => {
@@ -181,7 +211,7 @@ export const ChatToolResultPreview = React.forwardRef<
           </div>
         );
       }
-      if (toolName === 'Bash') {
+      if (toolName === 'Bash' || toolName === 'Exec') {
         return null;
       }
       if (
@@ -359,14 +389,6 @@ export const ChatToolResultPreview = React.forwardRef<
               )}
             </>
           );
-        case 'Exec':
-          return (
-            part?.input?.code && (
-              <Streamdown className="whitespace-normal break-all">
-                {`\`\`\`javascript\n${part?.input.code}\n\`\`\``}
-              </Streamdown>
-            )
-          );
         case 'WebSearch':
           return (
             <Badge variant="secondary">
@@ -468,6 +490,8 @@ export const ChatToolResultPreview = React.forwardRef<
         }
         case 'Bash':
           return <ChatToolBashPreview part={part} />;
+        case 'Exec':
+          return <ChatToolExecPreview part={part} />;
         case 'KnowledgeBaseSearch':
           return <ChatToolKnowledgeBaseSearchPreview part={part} />;
         case 'KnowledgeBaseGetItem':
@@ -490,6 +514,7 @@ export const ChatToolResultPreview = React.forwardRef<
       toolName === 'KnowledgeBaseSearch' ||
       toolName === 'KnowledgeBaseGetItem' ||
       toolName === 'KnowledgeBaseList';
+    const isExecPreview = toolName === 'Exec';
     const isToolExecutionFailure =
       isObject(part?.output) &&
       'code' in part.output &&
@@ -510,12 +535,15 @@ export const ChatToolResultPreview = React.forwardRef<
         <CardContent>
           <div className="flex flex-col gap-2">
             {(part?.input ||
-              (isKnowledgeBasePreview && !isToolExecutionFailure)) && (
-              <>{renderInput()}</>
-            )}
+              (isKnowledgeBasePreview && !isToolExecutionFailure) ||
+              (isExecPreview &&
+                (part?.output ||
+                  part?.state === 'input-available' ||
+                  part?.state === 'input-streaming'))) && <>{renderInput()}</>}
             {part?.output && <>{renderResult()}</>}
-            {part?.errorText ||
-            (isKnowledgeBasePreview && toolExecutionFailureMessage) ? (
+            {!isExecPreview &&
+            (part?.errorText ||
+              (isKnowledgeBasePreview && toolExecutionFailureMessage)) ? (
               <Alert variant="destructive" className="bg-muted">
                 <AlertCircleIcon />
                 <AlertTitle>

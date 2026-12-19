@@ -6,7 +6,6 @@ import {
   node,
   paddleOcr,
   qwenAudio,
-  agentBrowser,
 } from '../runtime';
 import { getRuntimeDirectory, setRuntimeDirectory } from '../runtime-directory';
 import {
@@ -65,7 +64,7 @@ beforeEach(() => {
   order = [];
   manager = new RuntimeManager();
   setRuntimeDirectory('/old');
-  for (const state of [uv, bun, node, paddleOcr, qwenAudio, agentBrowser])
+  for (const state of [uv, bun, node, paddleOcr, qwenAudio])
     state.status = 'installed';
   node.path = '/system/node';
   uv.path = '/old/bin/uv';

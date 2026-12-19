@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
 import { Tools } from '@/entities/tools';
+import { Agents } from '@/entities/agents';
 import { dbManager } from '../db';
 import { In, IsNull, Not, Repository } from 'typeorm';
 import { AvailableTool, Tool, ToolEvent, ToolType } from '@/types/tool';
@@ -83,7 +84,28 @@ import {
   hasHiddenPathSegment,
   isSamePathOrInside,
 } from './skill-path';
+import {
+  copyDirectoryWithoutGit,
+  discoverSkillDirectories,
+  pruneEmptySkillParents,
+  writeSkillProject,
+} from '../utils/skill-discovery';
+import {
+  getGitHubProjectSavePath,
+  getGitHubSkillSavePath,
+  getInstalledSkillFolderName,
+  parseGitHubSkillSource,
+  skillManifestRelativePath,
+} from '../utils/github-skills';
 import { getWorkspaceSkills } from '../utils/skills';
+import {
+  BROWSER_SKILL_ID,
+  BROWSER_SKILL_NAME,
+  LEGACY_BROWSER_SKILL_ID,
+  LEGACY_BROWSER_SKILL_NAME,
+  renameBrowserSkillIds,
+  renameInstalledBrowserSkill,
+} from '../utils/rename-browser-skill';
 import { projectManager } from '../project';
 import {
   combineAbortSignals,
@@ -663,9 +685,62 @@ class ToolsManager extends BaseManager {
     );
   }
 
+  private async migrateLegacyBrowserSkill() {
+    const skillsRoot = path.join(app.getPath('userData'), 'skills');
+    await fs.promises.mkdir(skillsRoot, { recursive: true });
+    await renameInstalledBrowserSkill(skillsRoot);
+
+    const legacyTool = await this.toolsRepository.findOne({
+      where: { id: LEGACY_BROWSER_SKILL_ID },
+    });
+    const nextTool = await this.toolsRepository.findOne({
+      where: { id: BROWSER_SKILL_ID },
+    });
+    if (legacyTool && !nextTool) {
+      const renamed = new Tools(
+        BROWSER_SKILL_ID,
+        BROWSER_SKILL_NAME,
+        ToolType.SKILL,
+      );
+      renamed.description = legacyTool.description;
+      renamed.isActive = legacyTool.isActive;
+      renamed.value = {
+        ...legacyTool.value,
+        path: path.join(skillsRoot, BROWSER_SKILL_NAME),
+      };
+      await this.toolsRepository.save(renamed);
+    } else if (nextTool) {
+      const currentPath = String(nextTool.value?.path || '');
+      nextTool.name = BROWSER_SKILL_NAME;
+      if (
+        !currentPath ||
+        currentPath.endsWith(`${path.sep}${LEGACY_BROWSER_SKILL_NAME}`) ||
+        currentPath.endsWith(`/${LEGACY_BROWSER_SKILL_NAME}`)
+      ) {
+        nextTool.value = {
+          ...nextTool.value,
+          path: path.join(skillsRoot, BROWSER_SKILL_NAME),
+        };
+      }
+      await this.toolsRepository.save(nextTool);
+    }
+    if (legacyTool) {
+      await this.toolsRepository.delete(LEGACY_BROWSER_SKILL_ID);
+    }
+
+    const agentsRepository = dbManager.dataSource.getRepository(Agents);
+    const agents = await agentsRepository.find();
+    for (const agent of agents) {
+      if (!agent.tools?.includes(LEGACY_BROWSER_SKILL_ID)) continue;
+      agent.tools = renameBrowserSkillIds(agent.tools);
+      await agentsRepository.save(agent);
+    }
+  }
+
   async init(): Promise<void> {
     this.mcpClients = [];
     this.toolsRepository = dbManager.dataSource.getRepository(Tools);
+    await this.migrateLegacyBrowserSkill();
     const mcpTools = await this.toolsRepository.find({
       where: { type: ToolType.MCP },
     });
@@ -997,10 +1072,38 @@ class ToolsManager extends BaseManager {
       if (!tool) {
         throw new Error('Tool not found');
       }
-      await skillManager.deleteSkill(id as `${ToolType.SKILL}:${string}`);
-      await this.toolsRepository.delete(id);
-      if (id.startsWith(`${ToolType.SKILL}:local:`)) {
-        await fs.promises.rm(tool.value?.path, { recursive: true });
+      const projectRoot = tool.value?.projectRoot as string | undefined;
+      if (projectRoot) {
+        const projectSkills = (
+          await this.toolsRepository.find({
+            where: { type: ToolType.SKILL },
+          })
+        ).filter(
+          (candidate) =>
+            candidate.value?.projectRoot &&
+            path.resolve(candidate.value.projectRoot) ===
+              path.resolve(projectRoot),
+        );
+        for (const projectSkill of projectSkills) {
+          await this.toolsRepository.delete(projectSkill.id);
+        }
+        await fs.promises.rm(projectRoot, { recursive: true, force: true });
+        await pruneEmptySkillParents(
+          projectRoot,
+          path.join(app.getPath('userData'), 'skills'),
+        );
+      } else {
+        await skillManager.deleteSkill(id as `${ToolType.SKILL}:${string}`);
+        await this.toolsRepository.delete(id);
+        if (id.startsWith(`${ToolType.SKILL}:local:`)) {
+          if (tool.value?.path) {
+            await fs.promises.rm(tool.value.path, { recursive: true, force: true });
+            await pruneEmptySkillParents(
+              tool.value.path,
+              path.join(app.getPath('userData'), 'skills'),
+            );
+          }
+        }
       }
     }
 
@@ -1563,105 +1666,40 @@ class ToolsManager extends BaseManager {
     args: (req: Express.Request) => {
       return [{
         gitUrl: req.body.gitUrl as string,
+        importMode: req.body.importMode as 'skills' | 'project' | undefined,
       }];
     },
   })
   @channel(ToolChannel.PreviewGitSkill)
-  public async previewGitSkill(input: { gitUrl: string }) {
+  public async previewGitSkill(input: {
+    gitUrl: string;
+    importMode?: 'skills' | 'project';
+  }) {
     const tmpDir = path.join(os.tmpdir(), `git-clone-${crypto.randomUUID()}`);
     try {
-      // Parse GitHub URL or owner/repo format
-      let repoUrl: string;
-      let gitPath: string = '';
-      const { gitUrl } = input;
+      const parsed = parseGitHubSkillSource(input.gitUrl);
+      const repoUrl = `${parsed.repoUrl}.git`;
+      const gitPath = parsed.path;
+      const importMode = input.importMode === 'project' ? 'project' : 'skills';
 
-      if (gitUrl.includes('github.com')) {
-        // Parse full GitHub URL
-        const parsed = this.parseGitHubUrl(gitUrl);
-        repoUrl = `https://github.com/${parsed.owner}/${parsed.repo}.git`;
-        gitPath = parsed.path;
-      } else {
-        // Assume it's owner/repo[/path] or owner/repo/tree|blob/branch/path
-        const parts = gitUrl.split('/').filter(Boolean);
-        if (parts.length < 2) {
-          return {
-            success: false,
-            error:
-              'Invalid path format. Use owner/repo/path or full GitHub URL',
-          };
-        }
-        repoUrl = `https://github.com/${parts[0]}/${parts[1]}.git`;
-        if (parts.length <= 2) {
-          gitPath = '';
-        } else if (parts[2] === 'tree' || parts[2] === 'blob') {
-          if (parts.length < 5) {
-            return {
-              success: false,
-              error:
-                'Invalid path format. Use owner/repo/tree/branch/path or full GitHub URL',
-            };
-          }
-          gitPath = parts.slice(4).join('/');
-        } else {
-          gitPath = parts.slice(2).join('/');
-        }
-      }
-
-      // Shallow clone for speed
       await runCommand(`git clone --depth 1 ${repoUrl} "${tmpDir}"`);
 
-      // Find skills in the cloned repo
-      let skillsToScan: string[] = [];
-      const hiddenGitPath = hasHiddenPathSegment(gitPath);
-
-      if (gitPath && !hiddenGitPath) {
-        // Specific path provided
-        const targetPath = path.join(tmpDir, gitPath);
-        if (
-          await fs.promises
-            .access(targetPath)
-            .then(() => true)
-            .catch(() => false)
-        ) {
-          const skillDir = await this.findSkillDirectory(targetPath);
-          if (skillDir) {
-            skillsToScan.push(skillDir);
-          }
-        }
-      }
-      // If no specific path or no skill found at path, scan entire repo
-      if (skillsToScan.length === 0 && !hiddenGitPath) {
-        skillsToScan = await this.getSkillsInDir(tmpDir);
-      }
-      skillsToScan = skillsToScan.filter(
-        (skillPath) =>
-          !hasHiddenPathSegment(path.relative(tmpDir, skillPath)),
-      );
-
-      // Extract skill info
-      const skills = await Promise.all(
-        skillsToScan.map(async (skillPath) => {
-          const relativePath = path.relative(tmpDir, skillPath);
-          const metadata = await readSkillPackageMetadata(skillPath, {
-            inlineIcon: true,
-          });
-          delete metadata.content;
-          return {
-            ...metadata,
-            id: this.getImportedSkillId(skillPath, tmpDir, repoUrl),
-            name: metadata.name || path.basename(skillPath),
-            path: relativePath,
-            description: metadata.description || '',
-          };
-        }),
+      const skills = await this.scanRepositorySkills(
+        tmpDir,
+        gitPath,
+        parsed.repoUrl,
+        importMode,
       );
 
       return {
         success: true,
         skills,
-        repoUrl,
+        repoUrl: parsed.repoUrl,
         gitPath,
         tmpDir,
+        owner: parsed.owner,
+        repo: parsed.repo,
+        importMode,
       };
     } catch (err) {
       return { success: false, error: err.message };
@@ -1672,112 +1710,66 @@ class ToolsManager extends BaseManager {
     }
   }
 
-  private parseGitHubUrl(url: string): {
-    owner: string;
-    repo: string;
-    branch: string;
-    path: string;
-    type: 'dir' | 'file';
-  } {
-    const patterns = [
-      /github\.com\/([^\/]+)\/([^\/]+)\/tree\/([^\/]+)\/(.+)/,
-      /github\.com\/([^\/]+)\/([^\/]+)\/blob\/([^\/]+)\/(.+)/,
-    ];
-
-    for (const pattern of patterns) {
-      const match = url.match(pattern);
-      if (match) {
-        const [, owner, repo, branch, path] = match;
-        return {
-          owner,
-          repo,
-          branch,
-          path,
-          type: pattern.toString().includes('blob') ? 'file' : 'dir',
-        };
-      }
-    }
-
-    const simpleMatch = url.match(/github\.com\/([^\/]+)\/([^\/]+)/);
-    if (simpleMatch) {
-      return {
-        owner: simpleMatch[1],
-        repo: simpleMatch[2].replace('.git', ''),
-        branch: 'main',
-        path: '',
-        type: 'dir',
-      };
-    }
-
-    throw new Error('Invalid GitHub URL format');
+  private parseGitHubUrl(url: string) {
+    return parseGitHubSkillSource(url);
   }
 
   private async getSkillsInDir(dirPath: string): Promise<string[]> {
-    const skills: string[] = [];
-    const currentSkillMPath = path.join(dirPath, 'SKILL.md');
-    const currentExists = await fs.promises
-      .access(currentSkillMPath)
-      .then(() => true)
-      .catch(() => false);
-
-    if (currentExists) {
-      skills.push(dirPath);
-      return skills;
-    }
-
-    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      // Skip hidden directories like .git
-      if (entry.name.startsWith('.')) continue;
-
-      if (entry.isDirectory()) {
-        const skillPath = path.join(dirPath, entry.name);
-        const skillMPath = path.join(skillPath, 'SKILL.md');
-        const exists = await fs.promises
-          .access(skillMPath)
-          .then(() => true)
-          .catch(() => false);
-        if (exists) {
-          skills.push(skillPath);
-        } else {
-          const subSkills = await this.getSkillsInDir(skillPath);
-          skills.push(...subSkills);
-        }
-      }
-    }
-
-    return skills;
+    return (await discoverSkillDirectories(dirPath)).map((skill) => skill.path);
   }
 
   private async findSkillDirectory(dirPath: string): Promise<string | null> {
-    let skillMPath;
-    if (!dirPath.replaceAll('\\', '/').endsWith('/SKILL.md')) {
-      skillMPath = path.join(dirPath, 'SKILL.md');
-    } else {
-      skillMPath = dirPath;
+    const normalized = dirPath.replaceAll('\\', '/');
+    const directory = normalized.endsWith('/SKILL.md')
+      ? path.dirname(dirPath)
+      : dirPath;
+    const skills = await this.getSkillsInDir(directory);
+    return skills[0] ?? null;
+  }
+
+  private resolveSkillScanRoot(repoRoot: string, gitPath: string) {
+    if (!gitPath) return repoRoot;
+    const normalized = gitPath.replaceAll('\\', '/').replace(/\/+$/, '');
+    if (normalized.toLowerCase().endsWith('/skill.md') || normalized.toLowerCase() === 'skill.md') {
+      return path.join(repoRoot, path.dirname(normalized));
     }
-    const exists = await fs.promises
-      .access(skillMPath)
-      .then(() => true)
-      .catch(() => false);
-    if (exists) {
-      return path.dirname(skillMPath);
+    return path.join(repoRoot, normalized);
+  }
+
+  private async scanRepositorySkills(
+    repoRoot: string,
+    gitPath: string,
+    repoUrl: string,
+    importMode: 'skills' | 'project',
+  ) {
+    if (gitPath && hasHiddenPathSegment(gitPath) && importMode !== 'project') {
+      return [];
     }
 
-    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue;
+    const scanRoot =
+      importMode === 'project'
+        ? repoRoot
+        : this.resolveSkillScanRoot(repoRoot, gitPath);
+    const discovered = (await discoverSkillDirectories(scanRoot)).filter(
+      (skill) => !hasHiddenPathSegment(path.relative(repoRoot, skill.path)),
+    );
 
-      if (entry.isDirectory()) {
-        const subDirPath = path.join(dirPath, entry.name);
-        const found = await this.findSkillDirectory(subDirPath);
-        if (found) {
-          return found;
-        }
-      }
-    }
-
-    return null;
+    return Promise.all(
+      discovered.map(async (skill) => {
+        const relativePath = path.relative(repoRoot, skill.path);
+        const metadata = await readSkillPackageMetadata(skill.path, {
+          inlineIcon: true,
+        });
+        delete metadata.content;
+        return {
+          ...metadata,
+          id: this.getImportedSkillId(skill.path, repoRoot, repoUrl),
+          name: metadata.name || skill.name,
+          path: relativePath,
+          description: metadata.description || '',
+        };
+      }),
+    );
   }
 
   private getProjectNameFromRepoUrl(repoUrl: string): string {
@@ -1850,6 +1842,7 @@ class ToolsManager extends BaseManager {
         replaceSkillIds: req.body.replaceSkillIds as string[],
         isActive: req.body.isActive as boolean,
         group: req.body.group as string | null | undefined,
+        importMode: req.body.importMode as 'skills' | 'project' | undefined,
       }];
     },
   })
@@ -1865,6 +1858,7 @@ class ToolsManager extends BaseManager {
     replaceSkillIds?: string[];
     isActive?: boolean;
     group?: string | null;
+    importMode?: 'skills' | 'project';
 
   }) {
     let skillsPath;
@@ -1986,41 +1980,25 @@ class ToolsManager extends BaseManager {
         }
         // await appManager.toast('Skills install successfully', { type: 'success' });
         return { success: true };
-      } else if (repo_or_url.includes('github.com')) {
-        // Parse full GitHub URL
-        const parsed = this.parseGitHubUrl(repo_or_url);
-        repoUrl = `https://github.com/${parsed.owner}/${parsed.repo}`;
-        gitPath = parsed.path;
       } else {
-        // Assume it's owner/repo[/path] or owner/repo/tree|blob/branch/path
-        const parts = repo_or_url.split('/').filter(Boolean);
-        if (parts.length < 2) {
+        try {
+          const parsed = parseGitHubSkillSource(repo_or_url);
+          repoUrl = parsed.repoUrl;
+          gitPath = parsed.path;
+        } catch (error) {
           return {
             success: false,
-            error:
-              'Invalid path format. Use owner/repo/path or full GitHub URL',
+            error: error instanceof Error ? error.message : String(error),
           };
-        }
-        repoUrl = `https://github.com/${parts[0]}/${parts[1]}`;
-        if (parts.length <= 2) {
-          gitPath = '';
-        } else if (parts[2] === 'tree' || parts[2] === 'blob') {
-          if (parts.length < 5) {
-            return {
-              success: false,
-              error:
-                'Invalid path format. Use owner/repo/tree/branch/path or full GitHub URL',
-            };
-          }
-          gitPath = parts.slice(4).join('/');
-        } else {
-          gitPath = parts.slice(2).join('/');
         }
       }
 
+      const importMode = data.importMode === 'project' ? 'project' : 'skills';
+      const parsedSource = parseGitHubSkillSource(repo_or_url);
+
       // Shallow clone for speed
       const result = await runCommand(
-        `git clone --depth 1 ${repoUrl} "${tmpDir}"`,
+        `git clone --depth 1 ${repoUrl}.git "${tmpDir}"`,
       );
       if (result.code !== 0) {
         return {
@@ -2028,64 +2006,44 @@ class ToolsManager extends BaseManager {
           error: result.stderr,
         };
       }
-      // Find skills in the cloned repo
-      let skillsToScan: string[] = [];
-      const hiddenGitPath = hasHiddenPathSegment(gitPath);
-
-      if (gitPath && !hiddenGitPath) {
-        // Specific path provided
-        const targetPath = path.join(tmpDir, gitPath);
-        if (
-          await fs.promises
-            .access(targetPath)
-            .then(() => true)
-            .catch(() => false)
-        ) {
-          const skillDir = await this.findSkillDirectory(targetPath);
-          if (skillDir) {
-            skillsToScan.push(skillDir);
-          }
-        }
-      }
-
-      // If no specific path or no skill found at path, scan entire repo
-      if (skillsToScan.length === 0 && !hiddenGitPath) {
-        skillsToScan = await this.getSkillsInDir(tmpDir);
-      }
-      skillsToScan = skillsToScan.filter(
-        (skillPath) =>
-          !hasHiddenPathSegment(path.relative(tmpDir, skillPath)),
-      );
-
-      // Extract skill info
-      const skills = await Promise.all(
-        skillsToScan.map(async (skillPath) => {
-          const relativePath = path.relative(tmpDir, skillPath);
-          const metadata = await readSkillPackageMetadata(skillPath, {
-            inlineIcon: true,
-          });
-          delete metadata.content;
-          return {
-            ...metadata,
-            id: this.getImportedSkillId(skillPath, tmpDir, repoUrl),
-            name: metadata.name || path.basename(skillPath),
-            path: relativePath,
-            description: metadata.description || '',
-          };
-        }),
+      const skills = await this.scanRepositorySkills(
+        tmpDir,
+        gitPath,
+        repoUrl,
+        importMode,
       );
       let selectedSkills = [];
       if (data.installAllSkills) {
         selectedSkills = skills;
       } else if (data?.selectedSkills !== undefined) {
-        selectedSkills = skills.filter((x) =>
-          data?.selectedSkills?.includes(x.path),
+        const normalizeSelection = (value: string) =>
+          value
+            .replaceAll('\\', '/')
+            .replace(/\/SKILL\.md$/i, '')
+            .replace(/\/+$/, '');
+        selectedSkills = skills.filter((skill) =>
+          data.selectedSkills?.some((selected) => {
+            const normalized = normalizeSelection(selected);
+            return (
+              normalized === normalizeSelection(skill.path) ||
+              selected === skill.id ||
+              selected === skill.name
+            );
+          }),
         );
       } else if (
         data.repo_or_url.endsWith('/SKILL.md') &&
         skills.length === 1
       ) {
         selectedSkills = [skills[0]];
+      }
+
+      if (selectedSkills.length === 0) {
+        await fs.promises.rm(tmpDir, { recursive: true, force: true });
+        return {
+          success: false,
+          error: 'No skills selected',
+        };
       }
 
       const replaceSkillIds = [...new Set(data.replaceSkillIds || [])];
@@ -2115,21 +2073,76 @@ class ToolsManager extends BaseManager {
         }
 
         for (const skillId of replaceSkillIds) {
-          await this.deleteToolInternal(skillId, false);
+          const existing = await this.toolsRepository.findOne({
+            where: { id: skillId, type: ToolType.SKILL },
+          });
+          if (existing) {
+            await this.deleteToolInternal(skillId, false);
+          }
         }
       }
 
-      for (const selectedSkill of selectedSkills) {
-        await fs.promises.cp(
-          path.join(tmpDir, selectedSkill.path),
-          path.join(skillsPath, selectedSkill.id),
-          {
-            recursive: true,
-          },
+      const usedFolderNames = new Set<string>();
+      const projectSavePath = getGitHubProjectSavePath(
+        skillsPath,
+        parsedSource.owner,
+        parsedSource.repo,
+      );
+      if (importMode === 'project') {
+        await fs.promises.rm(projectSavePath, { recursive: true, force: true });
+        await fs.promises.mkdir(path.dirname(projectSavePath), {
+          recursive: true,
+        });
+        await copyDirectoryWithoutGit(tmpDir, projectSavePath);
+        await writeSkillProject(
+          projectSavePath,
+          selectedSkills.map((selectedSkill) => ({
+            path: skillManifestRelativePath(
+              tmpDir,
+              path.join(tmpDir, selectedSkill.path),
+            ),
+            name: selectedSkill.id,
+          })),
         );
-        const source = [repoUrl.replace(/\/+$/, ""), "tree/main", selectedSkill.path.replaceAll("\\", "/"), "SKILL.md"].join("/");
+      }
+
+      for (const selectedSkill of selectedSkills) {
+        const folderName = getInstalledSkillFolderName(
+          path.join(tmpDir, selectedSkill.path),
+          tmpDir,
+          parsedSource.repo,
+          usedFolderNames,
+        );
+        const savePath =
+          importMode === 'project'
+            ? path.join(projectSavePath, selectedSkill.path)
+            : getGitHubSkillSavePath(
+                skillsPath,
+                parsedSource.owner,
+                parsedSource.repo,
+                folderName,
+              );
+        if (importMode !== 'project') {
+          await fs.promises.rm(savePath, { recursive: true, force: true });
+          await fs.promises.mkdir(path.dirname(savePath), { recursive: true });
+          await fs.promises.cp(path.join(tmpDir, selectedSkill.path), savePath, {
+            recursive: true,
+          });
+        }
+        const source = [
+          repoUrl.replace(/\/+$/, ''),
+          'tree/main',
+          selectedSkill.path.replaceAll('\\', '/'),
+          'SKILL.md',
+        ]
+          .filter(Boolean)
+          .join('/');
+        const relativeInstallPath = path
+          .relative(skillsPath, savePath)
+          .replaceAll('\\', '/');
         if (!data.path) {
           const toolId = `${ToolType.SKILL}:local:${selectedSkill.id}`;
+          await this.removeMovedGlobalSkillDir(toolId, savePath);
           const tool = new Tools(
             toolId,
             selectedSkill.id,
@@ -2137,13 +2150,15 @@ class ToolsManager extends BaseManager {
           );
           tool.isActive = true;
           tool.value = {
-            path: path.join(skillsPath, selectedSkill.id),
+            path: savePath,
             source: source,
             repo:
               data.group === undefined
                 ? repoUrl
                 : data.group || undefined,
-            // skill: selectedSkill.path
+            installMode: importMode,
+            projectRoot:
+              importMode === 'project' ? projectSavePath : undefined,
           };
           await this.toolsRepository.save(tool);
           if (!isReplacingSkillGroup) {
@@ -2157,10 +2172,9 @@ class ToolsManager extends BaseManager {
           let skilljsonData = JSON.parse(skilljson);
           const skillId = `${ToolType.SKILL}:local:${selectedSkill.id}`
           skilljsonData = skilljsonData.filter((x: any) => x.id !== skillId);
-          // const source = path.join(repo_or_url, 'tree/main', selectedSkill.path, "SKILL.md")
           skilljsonData.push({
             source,
-            name: selectedSkill.id,
+            name: relativeInstallPath,
             id: skillId,
           });
           await fs.promises.writeFile(path.join(skillsPath, 'skills.json'), JSON.stringify(skilljsonData, null, 2));
@@ -2240,7 +2254,7 @@ class ToolsManager extends BaseManager {
           (skillDir &&
             hasHiddenPathSegment(path.relative(path.resolve(dir), skillDir)));
         if (skillDir && !hiddenSkillDir) {
-          const skills = await this.getSkillsInDir(skillDir);
+          const skills = await this.getSkillsInDir(dir);
           for (const skill of skills) {
             const skillMdPath = path.join(skill, 'SKILL.md');
             const skillMd = await fs.promises.readFile(skillMdPath, 'utf-8').catch(() => '');
@@ -2252,7 +2266,7 @@ class ToolsManager extends BaseManager {
               savePath,
               skill,
             );
-            await fs.promises.cp(skillDir, savePath, { recursive: true });
+            await fs.promises.cp(skill, savePath, { recursive: true });
             const tool = new Tools(
               `${ToolType.SKILL}:local:${skillName}`,
               skillName,

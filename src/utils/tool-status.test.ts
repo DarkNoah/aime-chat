@@ -47,5 +47,7 @@ describe('tool-status', () => {
       }),
     ).toBe('Permission denied');
     expect(getToolErrorText({ message: 'boom' })).toBe('boom');
+    expect(getToolErrorText('file content')).toBeUndefined();
+    expect(getToolErrorText({ content: 'ok' })).toBeUndefined();
   });
 });

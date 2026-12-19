@@ -22,19 +22,22 @@ export function hydrateToolPart(
   detail?: ToolCallDetail,
 ): ToolUIPart {
   if (!detail) return part;
-  const output = detail.output ?? (part as any).output;
+  const output =
+    detail.output != null ? detail.output : (part as any).output;
   const state = getToolDisplayState(
     (detail.state as ToolUIPart['state']) ?? part.state,
     output,
   );
+  const failed = state === 'output-error' || state === 'output-denied';
   return {
     ...part,
     input: detail.input ?? part.input,
     output,
-    errorText:
-      detail.errorText ??
-      getToolErrorText(output, (part as any).errorText) ??
-      (part as any).errorText,
+    errorText: failed
+      ? detail.errorText ??
+        getToolErrorText(output, (part as any).errorText) ??
+        (part as any).errorText
+      : undefined,
     state: (state as ToolUIPart['state']) ?? part.state,
   } as ToolUIPart;
 }
@@ -46,7 +49,7 @@ export async function loadToolCallDetail(
   if (!threadId || !toolCallId) return undefined;
   const key = cacheKey(threadId, toolCallId);
   const cached = detailCache.get(key);
-  if (cached?.output !== undefined || cached?.errorText) {
+  if (cached?.output != null) {
     return cached;
   }
 

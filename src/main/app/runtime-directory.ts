@@ -41,7 +41,6 @@ export function hasManagedRuntime(directory = getRuntimeDirectory()) {
     'python-runtime',
     'paddleocr-runtime',
     'qwen-audio-runtime',
-    'agent-browser',
     'python',
     'code-execution',
   ].some((entry) => fs.existsSync(path.join(directory, entry)));

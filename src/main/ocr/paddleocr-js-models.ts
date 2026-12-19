@@ -16,7 +16,8 @@ export type PaddleOcrJsManagedModelId =
   | PaddleOcrJsModelId
   | PaddleOcrJsSharedModelId;
 
-export const DEFAULT_PADDLEOCR_JS_MODEL: PaddleOcrJsOcrModelId = 'PP-OCRv6_small';
+export const DEFAULT_PADDLEOCR_JS_MODEL: PaddleOcrJsModelId =
+  'PP-OCRv6-structure_small';
 export const DEFAULT_PADDLEOCR_JS_MODEL_REF = `local/${DEFAULT_PADDLEOCR_JS_MODEL}`;
 
 export const PADDLEOCR_JS_SHARED_MODELS: {

@@ -18,9 +18,7 @@ import {
   IconFolder,
   IconMicrophone,
   IconRefresh,
-  IconScan,
   IconTrash,
-  IconWorld,
 } from '@tabler/icons-react';
 import { ComponentType, ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -59,14 +57,6 @@ const RUNTIME_DEFS: RuntimeDef[] = [
     canUninstall: false,
   },
   {
-    key: 'paddleOcr',
-    label: 'PaddleOCR',
-    descKey: 'settings.runtime_page.desc_paddleOcr',
-    icon: IconScan,
-    iconClass: 'bg-blue-500/10 text-blue-500',
-    canUninstall: true,
-  },
-  {
     key: 'bun',
     label: 'Bun',
     descKey: 'settings.runtime_page.desc_bun',
@@ -80,14 +70,6 @@ const RUNTIME_DEFS: RuntimeDef[] = [
     descKey: 'settings.runtime_page.desc_qwenAudio',
     icon: IconMicrophone,
     iconClass: 'bg-pink-500/10 text-pink-500',
-    canUninstall: true,
-  },
-  {
-    key: 'agentBrowser',
-    label: 'Agent Browser',
-    descKey: 'settings.runtime_page.desc_agentBrowser',
-    icon: IconWorld,
-    iconClass: 'bg-cyan-500/10 text-cyan-500',
     canUninstall: true,
   },
 ];

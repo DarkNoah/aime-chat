@@ -22,7 +22,7 @@ python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/local_models.py" list --t
 
 `isDownloaded=true` 表示存在非空配置和所需权重，且没有未完成下载标记。语音模型还会检查 safetensors 分片、分词器/音频编解码器和依赖模型；其他模型检查 ONNX 权重。这是文件检查，不是推理健康检查。不要把存在目录、请求已开始或某个 CLI 输出当成下载完成。
 
-本地默认识别使用 PP-OCRv6，提供 `PP-OCRv6_tiny`、`PP-OCRv6_small`、`PP-OCRv6_medium` 三种规格，默认 `PP-OCRv6_small`。文档解析使用 `PP-OCRv6-structure_tiny`、`PP-OCRv6-structure_small`、`PP-OCRv6-structure_medium`，分别复用同规格文字识别权重，并共用 `SLANet_plus` 与 `PP-DocLayout_plus-L`。首次 OCR 或在本地模型页下载时，会把官方 ONNX 模型保存到 `modelPath/ocr/<模型ID>/`。OCR 下载不需要 UV。
+本地默认识别使用 `PP-OCRv6-structure_small`。文字识别提供 `PP-OCRv6_tiny`、`PP-OCRv6_small`、`PP-OCRv6_medium` 三种规格。文档解析使用 `PP-OCRv6-structure_tiny`、`PP-OCRv6-structure_small`、`PP-OCRv6-structure_medium`，分别复用同规格文字识别权重，并共用 `SLANet_plus` 与 `PP-DocLayout_plus-L`。首次 OCR 或在本地模型页下载时，会把官方 ONNX 模型保存到 `modelPath/ocr/<模型ID>/`。OCR 下载不需要 UV。
 
 ## 下载、确认状态与删除
 

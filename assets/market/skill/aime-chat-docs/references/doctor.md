@@ -22,7 +22,7 @@ Read the API address exclusively from `AIME_CHAT_API_BASE_URL`. Do not assume or
 | Local models | Every catalog model by type, download state (`not_downloaded`, `downloading`, `downloaded`, `incomplete`, `deleting`), provider model ID and path. |
 | Default models | Effective chat, fast, vision, embedding, reranker, OCR, transcription, speech, image and video defaults; empty/missing values appear as unconfigured. |
 | Providers | All configured providers, including disabled ones: ID/name/type, enablement, API base and its source, number of configured models, and activated model IDs. |
-| Runtimes | UV/managed Python, Bun, Node/npm, PaddleOCR, QwenAudio and Agent Browser: installed state, versions, paths, dependencies and active operations. |
+| Runtimes | UV/managed Python, Bun, Node/npm, PaddleOCR and QwenAudio: installed state, versions, paths, dependencies and active operations. |
 
 The proxy snapshot is what Aime Chat last applied, including the last resolved system proxy. In system mode with no resolved endpoint, the app uses a direct connection. A custom proxy without a valid applied endpoint is an error. For a non-loopback API URL, proxy TCP probing is skipped because the script cannot establish the desktop host's network state from another machine. TLS verification disabled in the app produces a warning.
 

@@ -98,6 +98,9 @@ export default function SkillGroupDetail() {
         installAllSkills: true,
         replaceSkillIds: skills.map((skill) => skill.id),
         group: repo,
+        importMode: skills.some((skill) => skill.installMode === 'project')
+          ? 'project'
+          : 'skills',
       });
       if (result && !result.success) {
         throw new Error(result.error);

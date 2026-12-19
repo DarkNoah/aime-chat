@@ -49,6 +49,7 @@ import {
   type AgentToolSource,
   type EnabledToolCatalog,
 } from './agent-tools';
+import { renameBrowserSkillId } from '@/main/utils/rename-browser-skill';
 
 /** Browser tools of earlier versions that saved agents may still list; the browser now lives in Exec. */
 const LEGACY_BROWSER_TOOL_IDS = new Set(
@@ -76,7 +77,7 @@ const normalizeToolIds = (ids: string[] = []) => [
     ids.map((id) => {
       if (LEGACY_BROWSER_TOOL_IDS.has(id)) return EXEC_TOOL_ID;
       if (id === LEGACY_INTERACTIVE_HTML_TOOL_ID) return INTELLIGENT_UI_TOOL_ID;
-      return id;
+      return renameBrowserSkillId(id);
     }),
   ),
 ];

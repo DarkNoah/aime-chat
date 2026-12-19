@@ -77,7 +77,7 @@ text(await browser.read(requests[0].id)); // 请求头、响应头与正文
 ```
 
 - `list()` 支持 `query`（不区分大小写，搜索 URL、请求头和正文）、`url`、`method`、`status`、`resourceType`、`state`、`tabId`、`limit`、`offset`，按时间倒序返回。
-- Cookie、Authorization、令牌等敏感字段会被脱敏；只保存 JSON、表单、XML、HTML 和纯文本等文本正文，单条最多 64 KB。
+- Cookie、Authorization、令牌等敏感字段会被脱敏；会保存 JSON、表单、XML、HTML、JavaScript、CSS 等文本正文，单条最多 64 KB。图片、字体等二进制正文会省略。
 - 记录仅保存在内存中，15 分钟后过期，删除聊天时一并清除。
 
 ## Playwright 接入测试

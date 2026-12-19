@@ -60,7 +60,7 @@ import { createStartupWindow, StartupWindowController } from './startup-window';
 // process.env.DISABLE_CRONS = "true";
 // process.env.DISABLE_KNOWLEDGE_BASE = "true";
 // process.env.DISABLE_AGENTS = "true";
-process.env.DEFAULT_OCR_MODEL = 'local/PP-OCRv6_small';
+process.env.DEFAULT_OCR_MODEL = 'local/PP-OCRv6-structure_small';
 process.env.API_SERVER_ENABLED = 'true';
 process.env.TLS_REJECT_UNAUTHORIZED = 'false';
 initCrashReporter();

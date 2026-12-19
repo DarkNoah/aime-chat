@@ -53,6 +53,7 @@ import {
 import { IntelligentUIMessage } from './intelligent-ui-message';
 import { TextToSpeechMessage } from './text-to-speech-message';
 import { ListVoicesMessage } from './list-voices-message';
+import { ExecMessage } from './exec-message';
 
 export type ToolSuspended = {
   toolName: string;
@@ -89,6 +90,7 @@ const INLINE_DETAIL_TOOLS = new Set([
   'TextToSpeech',
   'ListVoices',
   'Vision',
+  'Exec',
 ]);
 
 export type ToolApproval = {
@@ -262,6 +264,8 @@ export const ToolMessage = React.forwardRef<ToolMessageRef, ToolMessageProps>(
             part={resolvedPart}
           ></VisionMessage>
         );
+      } else if (toolName === 'Exec') {
+        return <ExecMessage part={resolvedPart} />;
       } else if (
         resolvedPart?.state === 'output-available' &&
         isObject(resolvedPart?.output) &&

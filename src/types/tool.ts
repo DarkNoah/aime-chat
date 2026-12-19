@@ -29,6 +29,8 @@ export type Tool = SkillMetadata & {
   repo?: string;
   source?: string;
   path?: string;
+  installMode?: 'skills' | 'project';
+  projectRoot?: string;
   content?: string;
   skills?: Tool[];
 };

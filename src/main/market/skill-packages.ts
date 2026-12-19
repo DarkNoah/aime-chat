@@ -6,6 +6,7 @@ import {
   parseSkillMarkdown,
   readSkillPackageMetadata,
 } from '../utils/skill-metadata';
+import { discoverSkillDirectories } from '../utils/skill-discovery';
 
 export type MarketSkillPackage = SkillMetadata & {
   id: string;
@@ -164,36 +165,19 @@ export async function discoverMarketSkillPackages(
     withFileTypes: true,
   });
   const visibleEntries = entries.filter((entry) => !entry.name.startsWith('.'));
-  const discovered = await Promise.all(
-    visibleEntries.map(async (entry) => {
-      const entryPath = path.join(marketPath, entry.name);
-      if (!entry.isDirectory()) {
-        return [await safelyReadPackage(entryPath, false)];
-      }
-
-      const rootPackage = await safelyReadPackage(entryPath, true);
-      if (rootPackage) return [rootPackage];
-
-      // A first-level directory without its own skill package is a group.
-      const groupEntries = await fs.promises.readdir(entryPath, {
-        withFileTypes: true,
-      });
-      const visibleGroupEntries = groupEntries.filter(
-        (groupEntry) => !groupEntry.name.startsWith('.'),
-      );
-
-      return Promise.all(
-        visibleGroupEntries.map((groupEntry) =>
-          safelyReadPackage(
-            path.join(entryPath, groupEntry.name),
-            groupEntry.isDirectory(),
-          ),
-        ),
-      );
-    }),
+  const archives = await Promise.all(
+    visibleEntries
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) =>
+        safelyReadPackage(path.join(marketPath, entry.name), false),
+      ),
+  );
+  const directories = await discoverSkillDirectories(marketPath);
+  const packages = await Promise.all(
+    directories.map((skill) => safelyReadPackage(skill.path, true)),
   );
 
-  return discovered
-    .flat()
-    .filter((skill): skill is MarketSkillPackage => Boolean(skill));
+  return [...archives, ...packages].filter(
+    (skill): skill is MarketSkillPackage => Boolean(skill),
+  );
 }

@@ -21,7 +21,6 @@ python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/runtime.py" list
 | `node` | 系统 Node.js | 无 | 安装；已有 Node 时复用 |
 | `paddleOcr` | PaddleOCR | UV 已安装 | 安装、重装、卸载 |
 | `qwenAudio` | QwenAudio | UV 已安装 | 安装、重装、卸载 |
-| `agentBrowser` | Agent Browser | Node.js 和 npm 可用 | 安装、重装、卸载 |
 
 Node.js 使用系统安装或用户 NVM，不由 Aime Chat 提供重装、卸载。以服务器返回的 `supportedActions` 为准；不绕过接口删除系统 Node。
 
@@ -38,7 +37,7 @@ python "${AIME_CHAT_SKILL_PATH}/aime-chat-docs/scripts/runtime.py" uninstall pad
 
 - **安装**：调用现有安装流程，结束后验证目标环境；UV 安装还检查独立 Python 环境是否可用。
 - **重装**：先检查依赖，再卸载目标环境，确认移除后重新安装。安装失败不会回滚到旧环境；报告失败并查询状态后再决定下一步。
-- **卸载**：删除对应运行环境，不删除已下载的模型目录。卸载 UV 也删除独立 `python-runtime` 环境；PaddleOCR / QwenAudio 的目录不会级联删除，但会因缺少 UV 而不可用。Agent Browser 通过 `npm uninstall -g agent-browser` 移除全局 CLI，不承诺删除浏览器下载缓存。
+- **卸载**：删除对应运行环境，不删除已下载的模型目录。卸载 UV 也删除独立 `python-runtime` 环境；PaddleOCR / QwenAudio 的目录不会级联删除，但会因缺少 UV 而不可用。
 
 操作请求等待完成并返回该环境的状态对象；失败走 HTTP 错误响应，脚本以非零状态退出。成功后可再运行 `list`，核对版本和依赖环境状态。
 

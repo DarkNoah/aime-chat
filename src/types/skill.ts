@@ -9,4 +9,6 @@ export interface SkillInfo extends SkillMetadata {
   skillmd?: string;
   source?: string;
   repo?: string;
+  installMode?: 'skills' | 'project';
+  projectRoot?: string;
 }

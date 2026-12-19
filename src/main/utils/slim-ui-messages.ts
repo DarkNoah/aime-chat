@@ -37,9 +37,16 @@ export function cacheToolCallDetail(
     toolName: detail.toolName || previous?.toolName || '',
     state: detail.state ?? previous?.state,
     input: detail.input !== undefined ? detail.input : previous?.input,
-    output: detail.output !== undefined ? detail.output : previous?.output,
+    output:
+      detail.output !== undefined && detail.output !== null
+        ? detail.output
+        : previous?.output,
     errorText:
-      detail.errorText !== undefined ? detail.errorText : previous?.errorText,
+      detail.state === 'output-available'
+        ? detail.errorText
+        : detail.errorText !== undefined
+          ? detail.errorText
+          : previous?.errorText,
   });
 }
 
@@ -206,10 +213,11 @@ function slimToolPart(threadId: string | undefined, part: any) {
       toolName,
       input: typeof part.input === 'string' ? undefined : part.input,
       output: part.output,
-      errorText:
-        part.errorText ||
-        getToolErrorText(part.output) ||
-        getFailedOutputMessage(part.output),
+      errorText: failed
+        ? part.errorText ||
+          getToolErrorText(part.output) ||
+          getFailedOutputMessage(part.output)
+        : undefined,
       state: getSlimToolState(part.state, failed, denied),
     });
   }
