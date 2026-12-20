@@ -48,6 +48,7 @@ import {
 import { platform } from 'os';
 import { setGlobalDispatcher } from 'undici';
 import { isUrl } from '@/utils/is';
+import { reloadModelsCatalog } from '../providers/models-catalog';
 import fs from 'fs';
 import {
   getSystemProxySettings,
@@ -254,6 +255,7 @@ class AppManager extends BaseManager {
     const merged = { ...localData, ...remoteData };
 
     fs.writeFileSync(modelsJsonPath, JSON.stringify(merged, null, 2));
+    reloadModelsCatalog();
     console.log('Models JSON updated successfully');
   }
 

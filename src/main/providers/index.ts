@@ -52,7 +52,13 @@ import { MiniMaxProvider } from './minimax-provider';
 import { PaddleOcrApiProvider } from './paddleocrapi-provider';
 import { api } from '../api/ApiController';
 import { describeProvider } from '../api/diagnostics';
-const modelsData = require('../../../assets/models.json');
+import {
+  applyEnabledUnmatchedModelDefaults,
+  applyUnmatchedModelDefaultsIfNeeded,
+  findCatalogModelInfo,
+} from '@/utils/unmatched-model-defaults';
+import { getModelsCatalog } from './models-catalog';
+
 class ProvidersManager extends BaseManager {
   repository: Repository<Providers>;
 
@@ -89,6 +95,7 @@ class ProvidersManager extends BaseManager {
 
   @channel(ProviderChannel.GetProviderTypeList)
   public async getProviderTypeList(): Promise<ProviderTypeList[]> {
+    const modelsData = getModelsCatalog();
     const providerTypes = Object.values(modelsData)
       .sort((x: any, y: any) => x.name.localeCompare(y.name))
       .map((m: any) => ({
@@ -229,10 +236,10 @@ class ProvidersManager extends BaseManager {
         // Only construct the adapter; do not fetch remote models or test credentials.
         try {
           defaultApiBase = (await this.getProvider(provider.id))?.defaultApiBase
-            || modelsData[provider.type]?.api;
+            || getModelsCatalog()[provider.type]?.api;
         } catch {
           // A broken adapter must not hide the remaining configured providers.
-          defaultApiBase = modelsData[provider.type]?.api;
+          defaultApiBase = getModelsCatalog()[provider.type]?.api;
         }
       }
       return describeProvider(provider, defaultApiBase);
@@ -323,23 +330,28 @@ class ProvidersManager extends BaseManager {
 
   @channel(ProviderChannel.UpdateModels)
   public async updateModels(id: string, data: ProviderModel[]): Promise<void> {
+    const providerData = await this.repository.findOne({ where: { id } });
     await this.repository.update(id, {
       models: data.map((x) => {
+        const model = applyEnabledUnmatchedModelDefaults(
+          x,
+          !!this.findModelInfo(providerData?.type, x.id),
+        );
         return {
-          id: x.id,
-          name: x.name,
-          isActive: x.isActive,
-          isCustom: x.isCustom ?? false,
-          modalities: x.modalities
+          id: model.id,
+          name: model.name,
+          isActive: model.isActive,
+          isCustom: model.isCustom ?? false,
+          modalities: model.modalities
             ? {
-              input: x.modalities.input,
+              input: model.modalities.input,
             }
             : undefined,
-          tool_call: x.tool_call,
+          tool_call: model.tool_call,
           limit:
-            x.limit?.context !== undefined
+            model.limit?.context !== undefined
               ? {
-                context: x.limit.context,
+                context: model.limit.context,
               }
               : undefined,
         };
@@ -347,16 +359,13 @@ class ProvidersManager extends BaseManager {
     });
   }
 
-  public findModelInfo(providerType: string, modelId: string) {
-    let modelInfo = modelsData[providerType]?.models[modelId];
-    if (modelInfo) {
-      return modelInfo;
-    }
-    modelInfo = Object.values(modelsData).find((x) => x.models[modelId]);
-    if (modelInfo) {
-      return modelInfo.models[modelId];
-    }
-    return undefined;
+  public findModelInfo(providerType: string | undefined, modelId: string) {
+    return findCatalogModelInfo(getModelsCatalog(), providerType, modelId);
+  }
+
+  @channel(ProviderChannel.GetModelsCatalog)
+  public async getModelsCatalogData(): Promise<Record<string, any>> {
+    return getModelsCatalog();
   }
 
   @channel(ProviderChannel.GetModelList)
@@ -422,13 +431,16 @@ class ProvidersManager extends BaseManager {
           m,
         );
 
-        return mergedModel;
+        return applyEnabledUnmatchedModelDefaults(
+          mergedModel,
+          !!this.findModelInfo(providerData?.type, m.id),
+        );
       });
 
     const provider = await this.getProvider(id);
     if (!provider) {
       const models = Object.values(
-        modelsData[providerData.type]?.models ?? {},
+        getModelsCatalog()[providerData.type]?.models ?? {},
       ) as ProviderModel[];
       const providerModels = models.map((x) => {
         const savedModel = savedModelMap.get(x.id);
@@ -451,8 +463,9 @@ class ProvidersManager extends BaseManager {
 
       providerModels = models.map((x) => {
         const savedModel = savedModelMap.get(x.id);
-        const info = this.findModelInfo(provider.type, x.id) || {};
-        return mergeModelConfig(
+        const catalogInfo = this.findModelInfo(provider.type, x.id);
+        const info = catalogInfo || {};
+        const mergedModel = mergeModelConfig(
           {
             id: x.id,
             isActive: savedModel?.isActive || false,
@@ -462,6 +475,7 @@ class ProvidersManager extends BaseManager {
           },
           savedModel,
         ) as ProviderModel;
+        return applyEnabledUnmatchedModelDefaults(mergedModel, !!catalogInfo);
       });
     } catch (err) {
       appManager.toast(err.message, { type: 'error' });
@@ -481,6 +495,7 @@ class ProvidersManager extends BaseManager {
 
     const provider = await this.getProvider(providerId);
     if (!provider) {
+      const modelsData = getModelsCatalog();
       const baseURL = providerData.apiBase || modelsData[providerData.type].api;
       return createOpenAICompatible({
         baseURL: baseURL,
@@ -1039,7 +1054,7 @@ class ProvidersManager extends BaseManager {
         output: baseModelInfo?.modalities?.output ?? ['text'],
       }
       : baseModelInfo?.modalities;
-    const modelInfo = savedModel
+    const mergedModelInfo = savedModel
       ? {
         ...(baseModelInfo ?? {}),
         id: modelId,
@@ -1056,6 +1071,13 @@ class ProvidersManager extends BaseManager {
         modalities: modelInfoModalities,
       }
       : baseModelInfo;
+    const modelInfo = applyUnmatchedModelDefaultsIfNeeded(
+      mergedModelInfo ?? {
+        id: modelId,
+        name: savedModel?.name || modelId,
+      },
+      !!baseModelInfo,
+    );
 
     return {
       providerId,

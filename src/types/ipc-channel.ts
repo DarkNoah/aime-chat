@@ -8,6 +8,7 @@ export enum ProviderChannel {
   GetProviderTypeList = 'providers:getProviderTypeList',
   GetAvailableModels = 'providers:getAvailableModels',
   GetModelList = 'providers:getModelList',
+  GetModelsCatalog = 'providers:getModelsCatalog',
   GetList = 'providers:getList',
   Get = 'providers:get',
   Create = 'providers:create',

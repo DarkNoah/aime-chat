@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { useModelsCatalog } from '@/renderer/hooks/use-models-catalog';
 import { Button } from '@/renderer/components/ui/button';
 import {
   Card,
@@ -40,7 +41,10 @@ import {
   Package,
 } from 'lucide-react';
 import { ModelSelectorLogo } from '@/renderer/components/ai-elements/model-selector';
-import modelsData from '@/../assets/models.json';
+import {
+  applyUnmatchedModelDefaultsIfNeeded,
+  findCatalogModelInfo,
+} from '@/utils/unmatched-model-defaults';
 import toast from 'react-hot-toast';
 import { Spinner } from '@/renderer/components/ui/spinner';
 import { Switch } from '@/renderer/components/ui/switch';
@@ -93,6 +97,8 @@ function ProviderStep({ onNext, onBack, onSkip }: SetupStepProps) {
   });
 
   const selectedType = form.watch('type');
+  const modelsData = useModelsCatalog();
+  const catalogReady = Object.keys(modelsData).length > 0;
 
   // 加载模型列表
   const loadModels = async (providerId: string) => {
@@ -141,10 +147,26 @@ function ProviderStep({ onNext, onBack, onSkip }: SetupStepProps) {
     }
   };
 
+  const applyDefaultsWhenEnabling = (
+    model: ProviderModel,
+    isActive: boolean,
+  ): ProviderModel => {
+    const nextModel = { ...model, isActive };
+    if (!isActive || !catalogReady) {
+      return nextModel;
+    }
+    return applyUnmatchedModelDefaultsIfNeeded(
+      nextModel,
+      !!findCatalogModelInfo(modelsData, createdProvider?.type, model.id),
+    );
+  };
+
   // 切换模型启用状态
   const toggleModelActive = (modelId: string, isActive: boolean) => {
     setModels((list) =>
-      list.map((m) => (m.id === modelId ? { ...m, isActive } : m)),
+      list.map((m) =>
+        m.id === modelId ? applyDefaultsWhenEnabling(m, isActive) : m,
+      ),
     );
   };
 
@@ -158,14 +180,16 @@ function ProviderStep({ onNext, onBack, onSkip }: SetupStepProps) {
       'glm-5',
     ];
     setModels((list) =>
-      list.map((m) => ({
-        ...m,
-        isActive: recommendedKeywords.some(
-          (keyword) =>
-            m.id.toLowerCase().includes(keyword) ||
-            m.name.toLowerCase().includes(keyword),
+      list.map((m) =>
+        applyDefaultsWhenEnabling(
+          m,
+          recommendedKeywords.some(
+            (keyword) =>
+              m.id.toLowerCase().includes(keyword) ||
+              m.name.toLowerCase().includes(keyword),
+          ),
         ),
-      })),
+      ),
     );
   };
 
@@ -202,7 +226,7 @@ function ProviderStep({ onNext, onBack, onSkip }: SetupStepProps) {
         </a>
       </FormDescription>
     );
-  }, [selectedType, t]);
+  }, [modelsData, selectedType, t]);
 
   // Popular providers for quick selection
   const popularProviders = ['openai', 'anthropic', 'google', 'deepseek'];
