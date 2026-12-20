@@ -72,9 +72,9 @@ const LEGACY_BROWSER_TOOL_IDS = new Set(
 const LEGACY_INTERACTIVE_HTML_TOOL_ID = `${ToolType.BUILD_IN}:InteractiveHtml`;
 const INTELLIGENT_UI_TOOL_ID = `${ToolType.BUILD_IN}:IntelligentUI`;
 
-const normalizeToolIds = (ids: string[] = []) => [
+const normalizeToolIds = (ids?: string[] | null) => [
   ...new Set(
-    ids.map((id) => {
+    (ids ?? []).map((id) => {
       if (LEGACY_BROWSER_TOOL_IDS.has(id)) return EXEC_TOOL_ID;
       if (id === LEGACY_INTERACTIVE_HTML_TOOL_ID) return INTELLIGENT_UI_TOOL_ID;
       return renameBrowserSkillId(id);
