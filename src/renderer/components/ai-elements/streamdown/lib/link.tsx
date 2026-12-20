@@ -2,7 +2,9 @@ import { createContext, memo, useContext, type ComponentProps } from 'react';
 import type { ExtraProps } from 'react-markdown';
 import { cn } from '@/renderer/lib/utils';
 import { eventBus } from '@/renderer/lib/event-bus';
-import { getMarkdownFilePath } from './local-file-link';
+import { GlobalContext } from '@/renderer/hooks/use-global';
+import { getMarkdownFileTarget } from './local-file-link';
+import { openMarkdownFile } from './open-markdown-file';
 
 type LinkProps = ComponentProps<'a'> & ExtraProps;
 
@@ -69,18 +71,29 @@ MarkdownLink.displayName = 'MarkdownLink';
 
 export const MarkdownFileLink = memo(
   ({ href, children, onClick, ...props }: LinkProps) => {
-    const { workspace } = useContext(MarkdownLinkContext);
-    const filePath = getMarkdownFilePath(href, workspace);
+    const { workspace, threadId } = useContext(MarkdownLinkContext);
+    const compact =
+      useContext(GlobalContext)?.appInfo?.windowMode?.current === 'compact';
+    const target = getMarkdownFileTarget(href, workspace);
     // Raw HTML can contain this custom tag too; validate it before rendering.
-    if (!filePath) return <span>{children}</span>;
+    if (!target) return <span>{children}</span>;
+
+    const title =
+      props.title ?? `${target.path}${target.line ? `:${target.line}` : ''}`;
 
     return (
       <MarkdownLink
         {...props}
         href={href}
+        title={title}
         onClick={(event) => {
+          onClick?.(event);
           event.preventDefault();
-          window.electron.app.openPath(filePath);
+          openMarkdownFile(target.path, {
+            threadId,
+            workspace,
+            compact,
+          }).catch(() => undefined);
         }}
         onAuxClick={(event) => event.preventDefault()}
       >

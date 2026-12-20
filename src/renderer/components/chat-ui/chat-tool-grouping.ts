@@ -10,6 +10,7 @@ export const STANDALONE_CHAT_TOOLS = new Set([
 export type ChatToolGroupingPart = {
   type?: string;
   toolName?: string;
+  text?: string;
 };
 
 export type ChatMessageRenderItem<TPart extends ChatToolGroupingPart> =
@@ -31,6 +32,23 @@ export function isHiddenReasoningPart(part: ChatToolGroupingPart): boolean {
   return part.type === 'reasoning';
 }
 
+export function isVisibleChatTextPart(part: ChatToolGroupingPart): boolean {
+  if (part.type !== 'text') return false;
+  const text = part.text?.trim() ?? '';
+  if (!text) return false;
+  return !text.startsWith('<system-reminder>');
+}
+
+export function isTransparentChatPart(part: ChatToolGroupingPart): boolean {
+  if (isChainOfThoughtPart(part) || isStandaloneChatToolPart(part)) {
+    return false;
+  }
+  if (part.type === 'text') {
+    return !isVisibleChatTextPart(part);
+  }
+  return true;
+}
+
 export function splitChatMessageParts<TPart extends ChatToolGroupingPart>(
   parts: TPart[],
 ): ChatMessageRenderItem<TPart>[] {
@@ -39,7 +57,7 @@ export function splitChatMessageParts<TPart extends ChatToolGroupingPart>(
 
   while (index < parts.length) {
     const part = parts[index];
-    if (isHiddenReasoningPart(part)) {
+    if (isTransparentChatPart(part)) {
       index += 1;
     } else if (isChainOfThoughtPart(part)) {
       const chainParts: TPart[] = [];
@@ -47,7 +65,7 @@ export function splitChatMessageParts<TPart extends ChatToolGroupingPart>(
       while (
         index < parts.length &&
         (isChainOfThoughtPart(parts[index]) ||
-          isHiddenReasoningPart(parts[index]))
+          isTransparentChatPart(parts[index]))
       ) {
         if (isChainOfThoughtPart(parts[index])) {
           chainParts.push(parts[index]);

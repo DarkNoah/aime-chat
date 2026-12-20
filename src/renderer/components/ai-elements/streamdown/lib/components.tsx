@@ -20,6 +20,7 @@ import { Mermaid } from './mermaid';
 import { TableCopyButton, TableDownloadDropdown } from './table';
 import { cn } from '@/renderer/lib/utils';
 import { MarkdownFileLink, MarkdownLink } from './link';
+import { MarkdownFileMedia } from './markdown-file-media';
 
 const LANGUAGE_REGEX = /language-([^\s]+)/;
 
@@ -651,12 +652,17 @@ const MemoParagraph = memo<ParagraphProps>(
       (child) => child !== null && child !== undefined && child !== '',
     );
 
-    // Check if there's exactly one child and it's an img element
+    // Check if there's exactly one child and it's an img or local media element
+    const onlyChildTag = isValidElement(validChildren[0])
+      ? (
+          validChildren[0].props as {
+            node?: MarkdownNode & { tagName?: string };
+          }
+        ).node?.tagName
+      : undefined;
     if (
       validChildren.length === 1 &&
-      isValidElement(validChildren[0]) &&
-      (validChildren[0].props as { node?: MarkdownNode }).node?.tagName ===
-        'img'
+      (onlyChildTag === 'img' || onlyChildTag === 'aime-file-media')
     ) {
       return <>{children}</>;
     }
@@ -673,6 +679,7 @@ MemoParagraph.displayName = 'MarkdownParagraph';
 
 export const components: Options['components'] & {
   'aime-file-link': typeof MarkdownFileLink;
+  'aime-file-media': typeof MarkdownFileMedia;
 } = {
   ol: MemoOl,
   li: MemoLi,
@@ -681,6 +688,7 @@ export const components: Options['components'] & {
   strong: MemoStrong,
   a: MarkdownLink,
   'aime-file-link': MarkdownFileLink,
+  'aime-file-media': MarkdownFileMedia,
   h1: MemoH1,
   h2: MemoH2,
   h3: MemoH3,

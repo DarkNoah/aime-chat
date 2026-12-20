@@ -46,12 +46,14 @@ const completedItem: ToolCallChainItem = {
 
 describe('ToolCallChain', () => {
   it('keeps tool details collapsed by default', () => {
-    render(
+    const { container } = render(
       <ToolCallChain items={[completedItem]} onResumeChat={jest.fn()} />,
     );
 
     expect(screen.getByText('1 tools')).toBeInTheDocument();
     expect(screen.queryByText('tool-body-call-1')).not.toBeInTheDocument();
+    expect(container.firstChild).toHaveClass('w-fit');
+    expect(container.firstChild).toHaveClass('max-w-full');
   });
 
   it('expands tool details after the header is clicked', () => {
