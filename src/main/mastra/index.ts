@@ -155,14 +155,13 @@ import backgroundAgentManager, {
   type BackgroundAgentCompletion,
 } from '../tools/common/background-agent';
 import { formatAgentCompletionMessage } from './background-agent-completion';
+import { getModelsCatalog } from '../providers/models-catalog';
 import {
   ChatMessageQueue,
   resolveChatMessageInjectionMode,
   type ChatMessageQueueEnqueueStatus,
   type QueuedChatMessage,
 } from './chat-message-queue';
-
-const modelsData = require('../../../assets/models.json');
 
 const BACKGROUND_BASH_COMPLETION_TRIGGER = 'background-bash-completed';
 const BACKGROUND_AGENT_COMPLETION_TRIGGER = 'background-agent-completed';
@@ -3044,7 +3043,7 @@ IMPORTANT: Do NOT use any tools. You MUST respond with ONLY the <summary>...</su
       outputText: fallback?.outputText,
     });
 
-    const providers = modelsData[modelId.split(':')[0]];
+    const providers = getModelsCatalog()[modelId.split(':')[0]];
 
     const costs = getTokenCosts({ modelId, usage: resolvedUsage, providers });
     try {

@@ -84,7 +84,12 @@ import {
   IconVideo,
 } from '@tabler/icons-react';
 import { Badge } from '@/renderer/components/ui/badge';
-import modelsData from '@/../assets/models.json';
+import { useModelsCatalog } from '@/renderer/hooks/use-models-catalog';
+import {
+  DEFAULT_UNMATCHED_MODEL_CONTEXT,
+  applyUnmatchedModelDefaultsIfNeeded,
+  findCatalogModelInfo,
+} from '@/utils/unmatched-model-defaults';
 import { ModelSelectorLogo } from '@/renderer/components/ai-elements/model-selector';
 import {
   Form,
@@ -121,7 +126,7 @@ const INPUT_MODALITY_OPTIONS: ModelModalities['input'] = [
   'video',
 ];
 const CONTEXT_LIMIT_OPTIONS = [6000, 32000, 65536, 128000, 256000, 1000000];
-const DEFAULT_CONTEXT_LIMIT = 256000;
+const DEFAULT_CONTEXT_LIMIT = DEFAULT_UNMATCHED_MODEL_CONTEXT;
 const EMPTY_CONTEXT_LIMIT_VALUE = '__unset__';
 
 const normalizeModalities = (
@@ -234,6 +239,8 @@ function Providers() {
   const [providerTypeList, setProviderTypeList] = useState<ProviderTypeList[]>(
     [],
   );
+  const modelsData = useModelsCatalog();
+  const catalogReady = Object.keys(modelsData).length > 0;
 
   async function refreshProviders() {
     setLoading(true);
@@ -599,7 +606,7 @@ function Providers() {
         </a>
       </FormDescription>
     );
-  }, [editProvider?.type, selectedType]);
+  }, [editProvider?.type, modelsData, selectedType]);
 
   const filteredModels = useMemo(() => {
     return models
@@ -1097,11 +1104,26 @@ function Providers() {
                                   checked={!!m.isActive}
                                   onCheckedChange={(v) =>
                                     setModels((list) => {
-                                      return list.map((it) =>
-                                        it.id === m.id
-                                          ? { ...it, isActive: !!v }
-                                          : it,
-                                      );
+                                      return list.map((it) => {
+                                        if (it.id !== m.id) {
+                                          return it;
+                                        }
+                                        const nextModel = {
+                                          ...it,
+                                          isActive: !!v,
+                                        };
+                                        if (!v || !catalogReady) {
+                                          return nextModel;
+                                        }
+                                        return applyUnmatchedModelDefaultsIfNeeded(
+                                          nextModel,
+                                          !!findCatalogModelInfo(
+                                            modelsData,
+                                            editProvider?.type,
+                                            it.id,
+                                          ),
+                                        );
+                                      });
                                     })
                                   }
                                 />

@@ -3,7 +3,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { Providers } from '@/entities/providers';
 import { ALIBABA_DNS_LABEL, DEFAULT_ALIBABA_REGION } from '@/types/alibaba';
 import { ProviderTag } from '@/types/provider';
-import modelsData from '../../../assets/models.json';
+import { getModelsCatalog } from './models-catalog';
 import { BaseProvider } from './base-provider';
 import { WanVideoModel } from './wan-video-model';
 import {
@@ -30,6 +30,7 @@ export class AlibabaProvider extends BaseProvider {
   constructor(provider: Providers) {
     super({ provider });
     this.type = provider.type;
+    const modelsData = getModelsCatalog();
     this.defaultApiBase =
       modelsData[this.type]?.api || modelsData['alibaba-cn'].api;
   }
@@ -44,6 +45,7 @@ export class AlibabaProvider extends BaseProvider {
   }
 
   async getLanguageModelList(): Promise<{ id: string; name: string }[]> {
+    const modelsData = getModelsCatalog();
     return Object.values(
       modelsData[this.type]?.models ?? modelsData['alibaba-cn'].models,
     );

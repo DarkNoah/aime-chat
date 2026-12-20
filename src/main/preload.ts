@@ -366,6 +366,8 @@ const electronHandler = {
       ipcRenderer.invoke(ProviderChannel.UpdateModels, id, data),
     getModelList: (id: string) =>
       ipcRenderer.invoke(ProviderChannel.GetModelList, id),
+    getModelsCatalog: () =>
+      ipcRenderer.invoke(ProviderChannel.GetModelsCatalog),
   },
   mastra: {
     getThreads: ({
