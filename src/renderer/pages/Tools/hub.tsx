@@ -171,26 +171,34 @@ function HubTabs({
 }) {
   const { t } = useTranslation();
   return (
-    <nav aria-label={t('tools_hub.title')} className="flex items-center gap-1">
+    <nav
+      aria-label={t('tools_hub.title')}
+      className="flex w-max max-w-full items-center gap-1 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       {tabs.map((tab) => {
         const TabIcon = TAB_META[tab].icon;
         const isActive = tab === active;
+        const label = t(`tools_hub.tabs.${tab}`);
         return (
           <button
             key={tab}
             type="button"
             aria-current={isActive ? 'page' : undefined}
+            aria-label={label}
+            title={label}
             onClick={() => onSelect(tab)}
             className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm outline-none transition-colors duration-150',
+              'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm outline-none transition-colors duration-150',
               'focus-visible:ring-[3px] focus-visible:ring-ring/50',
               isActive
                 ? 'bg-accent font-semibold text-foreground'
                 : 'font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground',
             )}
           >
-            <TabIcon className="size-4" aria-hidden="true" />
-            {t(`tools_hub.tabs.${tab}`)}
+            <TabIcon className="size-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap @max-[42rem]/header:hidden">
+              {label}
+            </span>
           </button>
         );
       })}
@@ -207,7 +215,7 @@ function HubSearch({
 }) {
   const [value, setValue] = useState('');
   return (
-    <InputGroup className="h-8 w-56">
+    <InputGroup className="h-8 w-56 min-w-28 max-w-full shrink">
       <InputGroupAddon>
         <IconSearch aria-hidden="true" />
       </InputGroupAddon>
@@ -620,13 +628,15 @@ export default function CapabilityHub({ tab }: { tab: HubTab }) {
 
   useEffect(() => {
     setTitleAction(
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <HubSearch
           key={`${tab}-${searchResetKey}`}
           placeholder={t(`tools_hub.search_placeholder.${tab}`)}
           onChange={setQuery}
         />
-        <HubCreateActions tab={tab} onOpen={setDialog} />
+        <div className="shrink-0">
+          <HubCreateActions tab={tab} onOpen={setDialog} />
+        </div>
       </div>,
     );
   }, [setTitleAction, tab, t, searchResetKey]);
