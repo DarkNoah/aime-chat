@@ -24,6 +24,7 @@ export type TelegramChannelConfig = {
 };
 
 export type WeixinChannelConfig = {
+  modelId?: string;
   botToken?: string;
   accountId?: string;
   baseUrl?: string;

@@ -57,4 +57,68 @@ describe('chat tool grouping', () => {
       },
     ]);
   });
+
+  it('keeps consecutive tools together when only hidden parts sit between them', () => {
+    expect(
+      splitChatMessageParts([
+        { type: 'text', text: '由于 Write 工具失败，改用 CodeExecution。' },
+        { type: 'step-start' },
+        { type: 'reasoning' },
+        tool('CodeExecution', 'code-1'),
+        { type: 'step-start' },
+        { type: 'text', text: '   ' },
+        tool('CodeExecution', 'code-2'),
+        { type: 'data-tool-call-approval' },
+        tool('CodeExecution', 'code-3'),
+        {
+          type: 'text',
+          text: '<system-reminder>ignore</system-reminder>',
+        },
+        tool('Read', 'read-1'),
+      ]),
+    ).toEqual([
+      {
+        type: 'part',
+        part: { type: 'text', text: '由于 Write 工具失败，改用 CodeExecution。' },
+        index: 0,
+      },
+      {
+        type: 'chain',
+        start: 3,
+        parts: [
+          tool('CodeExecution', 'code-1'),
+          tool('CodeExecution', 'code-2'),
+          tool('CodeExecution', 'code-3'),
+          tool('Read', 'read-1'),
+        ],
+      },
+    ]);
+  });
+
+  it('splits tool chains when visible text appears between them', () => {
+    expect(
+      splitChatMessageParts([
+        tool('Write', 'write-1'),
+        { type: 'step-start' },
+        { type: 'text', text: '改用 CodeExecution 分块写入。' },
+        tool('CodeExecution', 'code-1'),
+      ]),
+    ).toEqual([
+      {
+        type: 'chain',
+        start: 0,
+        parts: [tool('Write', 'write-1')],
+      },
+      {
+        type: 'part',
+        part: { type: 'text', text: '改用 CodeExecution 分块写入。' },
+        index: 2,
+      },
+      {
+        type: 'chain',
+        start: 3,
+        parts: [tool('CodeExecution', 'code-1')],
+      },
+    ]);
+  });
 });

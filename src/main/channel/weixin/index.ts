@@ -17,12 +17,19 @@ import mastraManager from '@/main/mastra';
 import { agentManager } from '@/main/mastra/agents';
 import { appManager } from '@/main/app';
 import { projectManager } from '@/main/project';
+import { providersManager } from '@/main/providers';
+import { writeWeixinConfig } from './config';
 import { toolsManager } from '@/main/tools';
 import { SpeechToText } from '@/main/tools/audio';
 import { getTranscriptionText } from '@/main/utils/transcription-text';
 import { nanoid } from '@/utils/nanoid';
 import { ToolType } from '@/types/tool';
-import { DEFAULT_RESOURCE_ID, type ThreadState } from '@/types/chat';
+import {
+  DEFAULT_RESOURCE_ID,
+  type ChatCallbackEvent,
+  type ChatInput,
+  type ThreadState,
+} from '@/types/chat';
 import increment from 'add-filename-increment';
 import {
   DEFAULT_WEIXIN_BASE_URL,
@@ -302,6 +309,60 @@ function getDefaultExtension(item: MessageItem): string {
   }
 }
 
+async function getEnabledModels() {
+  const providers = await providersManager.getAvailableLanguageModels();
+  return providers.flatMap((provider) =>
+    (provider.models ?? []).map((model) => ({
+      id: model.id,
+      label: `${provider.name} / ${model.name}`,
+    })),
+  );
+}
+
+async function resolveChatSettings(
+  config: WeixinChannelConfig,
+  thread?: ThreadState,
+) {
+  const [appInfo, project, models] = await Promise.all([
+    appManager.getInfo(),
+    config.currentProjectId
+      ? projectManager.getProject(config.currentProjectId)
+      : undefined,
+    getEnabledModels(),
+  ]);
+  const agentId =
+    project?.defaultAgentId ||
+    (thread?.metadata?.agentId as string) ||
+    appInfo.defaultAgent;
+  const enabled = new Set(models.map(({ id }) => id));
+  const needsAgentDefault =
+    !config.modelId && !enabled.has(project?.defaultModelId);
+  const agent =
+    !thread || needsAgentDefault
+      ? await agentManager.getAgent(agentId)
+      : undefined;
+
+  // Thread metadata records the last run, including temporary fallbacks.
+  // Resolve the preferred model afresh without changing the channel selection.
+  const candidates = config.modelId
+    ? [config.modelId]
+    : [project?.defaultModelId, agent?.defaultModelId];
+  const preferred = candidates.find((id) => enabled.has(id));
+  const appDefault = appInfo.defaultModel?.model;
+  const fallback = enabled.has(appDefault) ? appDefault : undefined;
+  const model = preferred || fallback;
+  return {
+    agentId,
+    model,
+    fallbackModel: model !== fallback ? fallback : undefined,
+    subAgents:
+      project?.defaultSubAgents ||
+      (thread?.metadata?.subAgents as string[]) ||
+      agent?.subAgents ||
+      [],
+  };
+}
+
 export class WeixinChannelRuntime {
   private started = false;
 
@@ -314,6 +375,8 @@ export class WeixinChannelRuntime {
   private contextTokens = new Map<string, string>();
 
   private typingTickets = new Map<string, string>();
+
+  private modelChoices: string[] = [];
 
   private readonly threadMessageQueues: Record<string, PendingWeixinInput[]> = {};
 
@@ -423,21 +486,15 @@ export class WeixinChannelRuntime {
     return (channelEntity.config ?? {}) as WeixinChannelConfig;
   }
 
-  public async saveChannelConfig(config: WeixinChannelConfig): Promise<void> {
-    const channelEntity = await this.channelRepository.findOneBy({
-      id: this.channel.id,
+  private async patchChannelConfig(
+    patch: Partial<WeixinChannelConfig>,
+  ): Promise<void> {
+    await writeWeixinConfig(async () => {
+      const config = { ...(await this.getChannelConfig()), ...patch };
+      const update: Partial<Channels> = { config };
+      await this.channelRepository.update(this.channel.id, update);
+      this.channel.config = config;
     });
-    if (!channelEntity) {
-      throw new Error('Channel not found');
-    }
-    if (!config.currentProjectId) {
-      config['currentProjectId'] = projectManager.DEFAULT_PROJECT_ID;
-    }
-
-
-    channelEntity.config = config;
-    await this.channelRepository.save(channelEntity);
-    this.channel.config = { ...config };
   }
 
   // ---------------------------------------------------------------------------
@@ -519,7 +576,9 @@ export class WeixinChannelRuntime {
         }
 
         const nextConfig: WeixinChannelConfig = {
-          ...this.channel.config,
+          currentProjectId:
+            this.channel.config.currentProjectId ||
+            projectManager.DEFAULT_PROJECT_ID,
           botToken: result.bot_token?.trim() || this.channel.config.botToken,
           accountId: result.ilink_bot_id,
           baseUrl: result.baseurl?.trim() || this.resolveBaseUrl(),
@@ -533,7 +592,7 @@ export class WeixinChannelRuntime {
         };
 
         this.resetSessionState();
-        await this.saveChannelConfig(nextConfig);
+        await this.patchChannelConfig(nextConfig);
         this.loginSession = undefined;
         this.restartPollLoopAfterLogin();
         this.callbacks.onActivity(
@@ -673,9 +732,8 @@ export class WeixinChannelRuntime {
         const msgs = resp.msgs ?? [];
         for (const msg of msgs) {
           this.processInboundMessage(msg).catch((err) => {
-            this.callbacks.onError(
-              err instanceof Error ? err : new Error(String(err)),
-            );
+            // A single bad message must not mark the poll loop as disconnected.
+            this.callbacks.onActivity(`[weixin] 处理消息失败：${String(err)}`);
           });
         }
       } catch (err) {
@@ -697,9 +755,7 @@ export class WeixinChannelRuntime {
 
   private async persistGetUpdatesBuf(buf: string): Promise<void> {
     try {
-      const config = await this.getChannelConfig();
-      config.getUpdatesBuf = buf;
-      await this.saveChannelConfig(config);
+      await this.patchChannelConfig({ getUpdatesBuf: buf });
     } catch {
       // best-effort persistence
     }
@@ -736,6 +792,7 @@ export class WeixinChannelRuntime {
   private resetSessionState(): void {
     this.contextTokens.clear();
     this.typingTickets.clear();
+    this.modelChoices = [];
   }
 
   private restartPollLoopAfterLogin(): void {
@@ -775,18 +832,24 @@ export class WeixinChannelRuntime {
       return;
     }
 
-    // if (
-    //   fromUserId === this.channel.config.accountId ||
-    //   fromUserId === this.channel.config.loginUserId
-    // ) {
-    //   this.callbacks.onActivity(
-    //     `[weixin] skipping self message from=${fromUserId}`,
-    //   );
-    //   return;
-    // }
-
     if (msg.context_token) {
       this.contextTokens.set(fromUserId, msg.context_token);
+    }
+
+    // Let the login owner recover even while a previous model call is retrying.
+    const item = msg.item_list?.length === 1 ? msg.item_list[0] : undefined;
+    const command =
+      item?.type === MessageItemType.TEXT && !item.ref_msg
+        ? item.text_item?.text
+            ?.trim()
+            .match(/^\/(?:model|set_model)(?:\s+(.+))?$/i)
+        : undefined;
+    if (command) {
+      if (!msg.group_id && fromUserId === this.channel.config.loginUserId) {
+        const reply = await this.handleModelCommand(command[1]?.trim());
+        await this.sendTextReply(fromUserId, reply, msg.context_token);
+      }
+      return;
     }
 
     const thread = await this.resolveCurrentThread();
@@ -812,6 +875,42 @@ export class WeixinChannelRuntime {
       text: prepared.text,
       contextToken: msg.context_token,
     });
+  }
+
+  private async handleModelCommand(selection?: string): Promise<string> {
+    if (selection?.toLowerCase() === 'auto') {
+      await this.patchChannelConfig({ modelId: '' });
+      return '已恢复默认模型，下一条消息生效。';
+    }
+
+    const models = await getEnabledModels();
+    if (!models.length) {
+      this.modelChoices = [];
+      return '暂无已启用的模型，请先在桌面端启用对话模型。';
+    }
+    if (!selection) {
+      // Resolve numbers against the list the owner actually saw.
+      this.modelChoices = models.map((model) => model.id);
+      const current = this.channel.config.modelId;
+      return [
+        current ? `频道模型：${current}` : '频道模型：跟随默认设置',
+        '发送 /model 序号 切换，或发送 /model auto 恢复默认。',
+        ...models.map(
+          (model, index) =>
+            `${index + 1}. ${model.label}${model.id === current ? ' ✓' : ''}`,
+        ),
+      ].join('\n');
+    }
+
+    const modelId = /^\d+$/.test(selection)
+      ? this.modelChoices[Number(selection) - 1]
+      : selection;
+    const selected = models.find((model) => model.id === modelId);
+    if (!selected) {
+      return '模型不存在或未启用，请发送 /model 查看可选模型。';
+    }
+    await this.patchChannelConfig({ modelId });
+    return `已切换到 ${selected.label}，下一条消息生效。`;
   }
 
   // ---------------------------------------------------------------------------
@@ -1108,24 +1207,20 @@ export class WeixinChannelRuntime {
   // ---------------------------------------------------------------------------
 
   private async resolveCurrentThread() {
-    const appInfo = await appManager.getInfo();
     const config = await this.getChannelConfig();
 
     if (!config.currentThreadId) {
-      const agentId = appInfo.defaultAgent;
-      const agent = await agentManager.getAgent(agentId);
+      const { model, agentId, subAgents } = await resolveChatSettings(config);
       const threadEntity = await mastraManager.createThread({
-        agentId: agent.id,
+        model,
+        agentId,
+        subAgents,
         resourceId: config.currentProjectId
           ? `project:${config.currentProjectId}`
           : undefined,
-        model:
-          agent.defaultModelId ||
-          (appInfo.defaultModel?.model as string),
-        subAgents: agent.subAgents,
       });
       config.currentThreadId = threadEntity.id;
-      await this.saveChannelConfig(config);
+      await this.patchChannelConfig({ currentThreadId: threadEntity.id });
     }
 
     return mastraManager.getThread(config.currentThreadId, true);
@@ -1191,106 +1286,121 @@ export class WeixinChannelRuntime {
     let outputText = '';
 
     try {
-      const appInfo = await appManager.getInfo();
       const config = await this.getChannelConfig();
       const thread = await mastraManager.getThread(input.threadId, true);
-      const project = config.currentProjectId
-        ? await projectManager.getProject(config.currentProjectId)
-        : undefined;
-      const subAgents =
-        project?.defaultSubAgents || (thread.metadata?.subAgents as string[]) || [];
-      const model =
-        project?.defaultModelId ||
-        (thread.metadata?.model as string) ||
-        '';
-      const agentId =
-        project?.defaultAgentId ||
-        (thread.metadata?.agentId as string) ||
-        appInfo.defaultAgent;
+      const { model, fallbackModel, agentId, subAgents } =
+        await resolveChatSettings(config, thread);
+      if (!model) {
+        throw new Error('微信频道没有可用的对话模型');
+      }
 
       let toolsMsg: PendingWeixinToolMessage[] = [];
 
-      const result = await mastraManager.chat(
-        undefined,
-        {
-          chatId: input.threadId,
-          model,
-          agentId,
-          messages: [
-            {
-              id: nanoid(),
-              parts: [
-                {
-                  type: 'text',
-                  text: input.text,
-                },
-              ],
-              role: 'user',
-            },
-          ],
-          requireToolApproval: false,
-          subAgents,
+      // Mastra deduplicates a persisted user turn by its message ID.
+      const request: ChatInput = {
+        chatId: input.threadId,
+        agentId,
+        messages: [
+          {
+            id: nanoid(),
+            parts: [{ type: 'text', text: input.text }],
+            role: 'user',
+          },
+        ],
+        requireToolApproval: false,
+        subAgents,
+      };
+      let toolStarted = false;
+      const callbacks: ChatCallbackEvent = {
+        onChunk: async (chunk: string) => {
+          outputText += chunk;
         },
-        {
-          onStart: async () => { },
-          onChunk: async (chunk: string) => {
-            outputText += chunk;
-          },
-          onEnd: async () => { },
-          onToolCall: async (toolCall) => {
-            const description = getToolMessageDescription(toolCall.toolName, toolCall.input);
-            toolsMsg.push({
-              toolCallId: toolCall.toolCallId,
-              toolName: toolCall.toolName,
-              description,
-              input: toolCall.input,
-            });
-            this.callbacks.onActivity(
-              `[weixin] tool started: ${toolCall.toolName}${description ? `: ${description}` : ''}`,
-            );
-          },
-          onToolCallUpdate: async (toolCallUpdate, status) => {
-            const toolMsg = toolsMsg.find(
-              (x) => x.toolCallId === toolCallUpdate.toolCallId,
-            );
-            this.callbacks.onActivity(
-              `[weixin] tool ${status}: ${toolCallUpdate.toolCallId}`,
-            );
+        onToolCall: async (toolCall) => {
+          toolStarted = true;
+          const description = getToolMessageDescription(
+            toolCall.toolName,
+            toolCall.input,
+          );
+          toolsMsg.push({
+            toolCallId: toolCall.toolCallId,
+            toolName: toolCall.toolName,
+            description,
+            input: toolCall.input,
+          });
+          this.callbacks.onActivity(
+            `[weixin] tool started: ${toolCall.toolName}${description ? `: ${description}` : ''}`,
+          );
+        },
+        onToolCallUpdate: async (toolCallUpdate, status) => {
+          toolStarted = true;
+          const toolMsg = toolsMsg.find(
+            (x) => x.toolCallId === toolCallUpdate.toolCallId,
+          );
+          this.callbacks.onActivity(
+            `[weixin] tool ${status}: ${toolCallUpdate.toolCallId}`,
+          );
 
-            if (toolMsg && status === 'completed' && toolMsg.toolName === Message.toolName) {
-              if (toolMsg.input?.event === 'files_preview') {
-                await this.sendFilesPreviewReply(
-                  input.fromUserId,
-                  toolMsg.input,
-                  input.contextToken,
-                );
-              } else if (toolMsg.input?.event === 'speech') {
-                await this.sendSpeechReply(
-                  input.fromUserId,
-                  toolCallUpdate.output,
-                  input.contextToken,
-                );
-              }
-            }
-
-            if (toolMsg && status !== 'pending') {
-              toolsMsg = toolsMsg.filter(
-                (x) => x.toolCallId !== toolCallUpdate.toolCallId,
+          if (
+            toolMsg &&
+            status === 'completed' &&
+            toolMsg.toolName === Message.toolName
+          ) {
+            if (toolMsg.input?.event === 'files_preview') {
+              await this.sendFilesPreviewReply(
+                input.fromUserId,
+                toolMsg.input,
+                input.contextToken,
+              );
+            } else if (toolMsg.input?.event === 'speech') {
+              await this.sendSpeechReply(
+                input.fromUserId,
+                toolCallUpdate.output,
+                input.contextToken,
               );
             }
-          },
+          }
+
+          if (toolMsg && status !== 'pending') {
+            toolsMsg = toolsMsg.filter(
+              (x) => x.toolCallId !== toolCallUpdate.toolCallId,
+            );
+          }
         },
-      );
+      };
 
-      if (!result.success) {
-        await this.sendTextReply(
-          input.fromUserId,
-          `⚠️ 处理消息失败：${result.error}`,
-          input.contextToken,
+      const run = async (modelId: string) => {
+        const response = await mastraManager.chat(
+          undefined,
+          { ...request, model: modelId },
+          callbacks,
         );
-        return;
-      }
+        if (
+          !response.success &&
+          !response.aborted &&
+          response.status !== 'suspended'
+        ) {
+          throw new Error(response.error || '模型调用失败');
+        }
+        return response;
+      };
 
+      const result = await run(model).catch((error) => {
+        if (
+          !fallbackModel ||
+          toolStarted ||
+          outputText ||
+          error?.name === 'AbortError' ||
+          error?.message === `Thread ${input.threadId} is not idle`
+        ) {
+          throw error;
+        }
+        this.callbacks.onActivity(
+          `[weixin] ${model} 调用失败，本次使用默认模型 ${fallbackModel}`,
+        );
+        return run(fallbackModel);
+      });
+
+      if (result.aborted) return;
       if (result.status === 'suspended') {
         await this.sendTextReply(
           input.fromUserId,
@@ -1308,13 +1418,17 @@ export class WeixinChannelRuntime {
         );
       }
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : JSON.stringify(err);
+      const error = err instanceof Error ? err.message : String(err);
+      this.callbacks.onActivity(`[weixin] 处理消息失败：${error}`);
+      const hint =
+        input.fromUserId === this.channel.config.loginUserId
+          ? '请私聊发送 /model 切换模型，或在桌面端编辑微信频道后重发。'
+          : '请稍后重试。';
       await this.sendTextReply(
         input.fromUserId,
-        `⚠️ 处理消息失败：${errMsg}`,
+        `⚠️ 处理消息失败。${hint}`,
         input.contextToken,
       ).catch(() => { });
-      this.callbacks.onError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       if (typingTimer) clearInterval(typingTimer);
       if (typingTicket) {

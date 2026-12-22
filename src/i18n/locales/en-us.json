@@ -1010,6 +1010,11 @@
     }
   },
   "channels": {
+    "project": "Project",
+    "weixin_model": "Channel model",
+    "follow_defaults": "Use defaults",
+    "weixin_model_selected": "Use {{model}} for this channel only. If unavailable, try the app’s default model.",
+    "weixin_model_default": "Use the first enabled default from the project, agent, or app. Send /model in a private WeChat message to switch.",
     "saved": "Channel saved",
     "deleted": "Channel deleted",
     "summary": "{{count}} channel(s), {{running}} running",

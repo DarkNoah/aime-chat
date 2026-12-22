@@ -2,6 +2,11 @@ import { DownloadIcon } from 'lucide-react';
 import type { DetailedHTMLProps, ImgHTMLAttributes } from 'react';
 import type { ExtraProps } from 'react-markdown';
 import { cn, save } from '@/renderer/lib/utils';
+import { MarkdownFileMedia } from './markdown-file-media';
+import {
+  getMarkdownMediaKind,
+  isLocalMarkdownMediaSrc,
+} from './local-file-link';
 
 type ImageComponentProps = DetailedHTMLProps<
   ImgHTMLAttributes<HTMLImageElement>,
@@ -14,6 +19,7 @@ export function ImageComponent({
   className,
   src,
   alt,
+  title,
   ...props
 }: ImageComponentProps) {
   const downloadImage = async () => {
@@ -67,6 +73,50 @@ export function ImageComponent({
     return null;
   }
 
+  if (isLocalMarkdownMediaSrc(src)) {
+    return (
+      <MarkdownFileMedia
+        node={node}
+        className={className}
+        src={src}
+        alt={alt}
+        title={title}
+        {...props}
+      />
+    );
+  }
+
+  const mediaKind = getMarkdownMediaKind(src);
+  if (mediaKind === 'audio') {
+    return (
+      // eslint-disable-next-line jsx-a11y/media-has-caption
+      <audio
+        src={src}
+        controls
+        aria-label={alt || undefined}
+        title={title}
+        className={cn('my-2 w-full max-w-md', className)}
+      />
+    );
+  }
+  if (mediaKind === 'video') {
+    return (
+      // eslint-disable-next-line jsx-a11y/media-has-caption
+      <video
+        src={src}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={alt || undefined}
+        title={title}
+        className={cn(
+          'my-2 block max-h-[60vh] max-w-full rounded-lg',
+          className,
+        )}
+      />
+    );
+  }
+
   return (
     <div
       className="group relative my-4 inline-block"
@@ -79,6 +129,7 @@ export function ImageComponent({
         className={cn('max-w-full rounded-lg', className)}
         data-streamdown="image"
         src={src}
+        title={title}
         {...props}
       />
       <div className="pointer-events-none absolute inset-0 hidden rounded-lg bg-black/10 group-hover:block" />

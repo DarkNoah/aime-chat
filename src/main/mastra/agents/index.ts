@@ -50,6 +50,7 @@ import {
   type EnabledToolCatalog,
 } from './agent-tools';
 import { renameBrowserSkillId } from '@/main/utils/rename-browser-skill';
+import { formattingRules } from './formatting-rules';
 
 /** Browser tools of earlier versions that saved agents may still list; the browser now lives in Exec. */
 const LEGACY_BROWSER_TOOL_IDS = new Set(
@@ -234,6 +235,11 @@ ${assistantSoul}
         _instructions,
         mcpNamespacePrompt(mcpGroups),
       );
+    }
+
+    // Title generation and other tool-less overrides supply their own prompt.
+    if (!params?.withoutTools && !instructions) {
+      _instructions = appendInstructionBlock(_instructions, formattingRules);
     }
 
     const agent = new MastraAgent({

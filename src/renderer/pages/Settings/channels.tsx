@@ -12,10 +12,12 @@ import {
   WeixinLoginStatusResult,
 } from '@/types/channel';
 import { Button } from '@/renderer/components/ui/button';
+import { ChatModelSelect } from '@/renderer/components/chat-ui/chat-model-select';
 import { Badge } from '@/renderer/components/ui/badge';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -92,6 +94,7 @@ type WeixinFormState = {
   cdnBaseUrl: string;
   routeTag: string;
   currentProjectId: string;
+  modelId: string;
 };
 
 type WeixinQrState = {
@@ -129,6 +132,7 @@ const createEmptyWeixinForm = (): WeixinFormState => ({
   cdnBaseUrl: '',
   routeTag: '',
   currentProjectId: '',
+  modelId: '',
 });
 
 const createEmptyWeixinQr = (): WeixinQrState => ({
@@ -176,6 +180,7 @@ function toWeixinForm(channel: ChannelInfo): WeixinFormState {
     cdnBaseUrl: channel.config.cdnBaseUrl || '',
     routeTag: channel.config.routeTag || '',
     currentProjectId: channel.config.currentProjectId || '',
+    modelId: channel.config.modelId || '',
   };
 }
 
@@ -403,6 +408,7 @@ export default function Channels() {
           cdnBaseUrl: weixinForm.cdnBaseUrl,
           routeTag: weixinForm.routeTag,
           currentProjectId: weixinForm.currentProjectId,
+          modelId: weixinForm.modelId,
         },
       };
       await window.electron.channels.save(payload);
@@ -694,8 +700,8 @@ export default function Channels() {
                       </Button>
                     </ItemActions>
                   </ItemHeader>
-                  <ItemDescription>
-                    <div className="mt-2 flex flex-col gap-1 text-xs">
+                  <ItemDescription className="line-clamp-none">
+                    <span className="mt-2 flex flex-col gap-1 text-xs">
                       <span>
                         {t('channels.type')}:{' '}
                         {channel.type === 'weixin' ? '微信' : 'Telegram'}
@@ -740,9 +746,14 @@ export default function Channels() {
                               channel.config.currentProjectId ||
                               '-'}
                           </span>
+                          <span className="break-all">
+                            {t('channels.weixin_model')}{' '}
+                            {channel.config.modelId ||
+                              t('channels.follow_defaults')}
+                          </span>
                         </>
                       )}
-                    </div>
+                    </span>
                   </ItemDescription>
                   <ItemSeparator />
                   <div className="flex flex-wrap gap-2">
@@ -932,7 +943,7 @@ export default function Channels() {
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label>Project</Label>
+                  <Label>{t('channels.project')}</Label>
                   <Select
                     value={weixinForm.currentProjectId || EMPTY_PROJECT_VALUE}
                     onValueChange={(value) =>
@@ -957,6 +968,36 @@ export default function Channels() {
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="grid min-w-0 gap-2">
+                  <div className="flex items-center justify-between">
+                    <Label>{t('channels.weixin_model')}</Label>
+                    {weixinForm.modelId && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        onClick={() =>
+                          setWeixinForm((prev) => ({ ...prev, modelId: '' }))
+                        }
+                      >
+                        {t('channels.follow_defaults')}
+                      </Button>
+                    )}
+                  </div>
+                  <ChatModelSelect
+                    value={weixinForm.modelId}
+                    onChange={(modelId) =>
+                      setWeixinForm((prev) => ({ ...prev, modelId }))
+                    }
+                  />
+                  <DialogDescription className="text-xs break-all">
+                    {weixinForm.modelId
+                      ? t('channels.weixin_model_selected', {
+                          model: weixinForm.modelId,
+                        })
+                      : t('channels.weixin_model_default')}
+                  </DialogDescription>
                 </div>
                 <div className="grid gap-3 pt-2">
                   <div className="flex items-center gap-2">

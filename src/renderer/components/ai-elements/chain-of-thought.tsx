@@ -68,7 +68,7 @@ export const ChainOfThought = memo(
     return (
       <ChainOfThoughtContext.Provider value={chainOfThoughtContext}>
         <div
-          className={cn('not-prose max-w-prose space-y-4', className)}
+          className={cn('not-prose w-fit max-w-full space-y-4', className)}
           {...props}
         >
           {children}
@@ -90,13 +90,13 @@ export const ChainOfThoughtHeader = memo(
       <Collapsible onOpenChange={setIsOpen} open={isOpen}>
         <CollapsibleTrigger
           className={cn(
-            'flex w-full items-center gap-2 text-muted-foreground text-sm transition-colors hover:text-foreground',
+            'flex w-fit max-w-full items-center gap-2 text-muted-foreground text-sm transition-colors hover:text-foreground',
             className,
           )}
           {...props}
         >
           <BrainIcon className="size-4" />
-          <span className="flex-1 text-left">
+          <span className="text-left">
             {children ?? 'Chain of Thought'}
           </span>
           <ChevronDownIcon
@@ -160,19 +160,19 @@ export const ChainOfThoughtStep = memo(
           <Icon className="size-4" />
           <div className="-mx-px absolute top-7 bottom-0 left-1/2 w-px bg-border" />
         </div>
-        <div className="flex-1 space-y-2">
+        <div className="min-w-0 max-w-full space-y-2">
           <button
             type="button"
             className={cn(
-              'flex w-full items-start gap-2 text-left',
+              'flex w-fit max-w-full items-start gap-2 text-left',
               onLabelClick && 'cursor-pointer hover:text-foreground',
             )}
             onClick={onLabelClick}
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <div>{label}</div>
               {description && (
-                <div className="text-muted-foreground text-xs">
+                <div className="text-muted-foreground text-xs break-words">
                   {description}
                 </div>
               )}

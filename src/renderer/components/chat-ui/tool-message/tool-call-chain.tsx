@@ -144,7 +144,7 @@ export function ToolCallChain({
     <ChainOfThought
       open={open}
       onOpenChange={setOpen}
-      className="mb-3 max-w-full"
+      className="mb-3 w-fit max-w-full"
     >
       <ChainOfThoughtHeader>{header}</ChainOfThoughtHeader>
       <ChainOfThoughtContent>

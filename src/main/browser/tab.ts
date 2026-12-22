@@ -1,4 +1,5 @@
-import { WebContentsView } from 'electron';
+/* eslint-disable no-void -- External protocol opens are fire-and-forget. */
+import { shell, WebContentsView } from 'electron';
 import type {
   BaseWindow,
   BrowserWindowConstructorOptions,
@@ -10,6 +11,12 @@ import type { EventEmitter } from 'node:events';
 import type { BrowserTabState } from '../../types/thread-browser';
 import { TabDebugger } from './cdp/debugger';
 import { Emitter } from './event';
+import {
+  canOpenExternalProtocol,
+  hasRecentUserGesture,
+  isInternalBrowserUrl,
+  isUserGestureInput,
+} from './protocol';
 
 type DialogListener = (
   info: { dialogType: string; messageText: string },
@@ -54,6 +61,8 @@ export class BrowserTab {
   private host?: BaseWindow;
 
   private isClosed = false;
+
+  private lastUserGestureAt = 0;
 
   constructor(private readonly options: BrowserTabOptions) {
     this.threadId = options.threadId;
@@ -180,17 +189,52 @@ export class BrowserTab {
     });
     // Leaving a page must never wait for a beforeunload prompt nobody can see.
     wc.on('will-prevent-unload', (event) => event.preventDefault());
+    wc.on('input-event', (_event, input) => {
+      if (isUserGestureInput(input.type)) this.lastUserGestureAt = Date.now();
+    });
+    // A custom scheme should never replace the current page.
+    wc.on('will-frame-navigate', (event) => {
+      this.guardExternalNavigation(event, event.url);
+    });
+    wc.on('will-redirect', (event) => {
+      this.guardExternalNavigation(event, event.url);
+    });
     wc.once('destroyed', () => this.handleClosed());
-    wc.setWindowOpenHandler(() =>
-      this.transient
-        ? { action: 'deny' }
-        : {
-            action: 'allow',
-            outlivesOpener: true,
-            createWindow: (options) => this.options.openWindow(options),
-          },
-    );
+    wc.setWindowOpenHandler(({ url }) => this.handleWindowOpen(url));
     this.routeDialogs();
+  }
+
+  private guardExternalNavigation(
+    event: { preventDefault: () => void },
+    url: string,
+  ) {
+    if (isInternalBrowserUrl(url)) return;
+    event.preventDefault();
+    this.openExternalProtocol(url);
+  }
+
+  private handleWindowOpen(url: string) {
+    if (this.transient) return { action: 'deny' as const };
+    if (!isInternalBrowserUrl(url)) {
+      this.openExternalProtocol(url);
+      return { action: 'deny' as const };
+    }
+    return {
+      action: 'allow' as const,
+      outlivesOpener: true,
+      createWindow: (options: BrowserWindowConstructorOptions) =>
+        this.options.openWindow(options),
+    };
+  }
+
+  /** Hand a clicked custom scheme to the OS; ignore silent page probes. */
+  private openExternalProtocol(url: string) {
+    if (
+      !canOpenExternalProtocol(url) ||
+      !hasRecentUserGesture(this.lastUserGestureAt)
+    )
+      return;
+    void shell.openExternal(url).catch(() => undefined);
   }
 
   /**

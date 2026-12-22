@@ -5,7 +5,12 @@ import { RequestContext } from '@mastra/core/request-context';
 import { ChatRequestContext } from '@/types/chat';
 import { Mastra } from '@mastra/core';
 import { ToolType } from '@/types/tool';
-import { LibSQLDatabaseInfo, LibSQLDescribeTable, LibSQLListTable, LibSQLRun } from '@/main/tools/database/libsql';
+import {
+  LibSQLDatabaseInfo,
+  LibSQLDescribeTable,
+  LibSQLListTable,
+  LibSQLRun,
+} from '@/main/tools/database/libsql';
 import { Message } from '@/main/tools/common/message';
 import { Agent } from '@/main/tools/common/agent';
 
@@ -25,11 +30,15 @@ export const codeAgentInstructions = ({
     modelId = model.split('/').slice(1).join('/');
   }
 
-  let additionalInstructions = requestContext.get('additionalInstructions');
+  const additionalInstructions = requestContext.get('additionalInstructions');
   const tools = requestContext.get('tools') ?? [];
   const hasAgentTool = tools.includes(`${ToolType.BUILD_IN}:${Agent.toolName}`);
-  const hasLibSQLTool = tools.includes(`${ToolType.BUILD_IN}:${LibSQLRun.toolName}`);
-  const hasMessageTool = tools.includes(`${ToolType.BUILD_IN}:${Message.toolName}`);
+  const hasLibSQLTool = tools.includes(
+    `${ToolType.BUILD_IN}:${LibSQLRun.toolName}`,
+  );
+  const hasMessageTool = tools.includes(
+    `${ToolType.BUILD_IN}:${Message.toolName}`,
+  );
 
   if (workspace) {
     isGitRepo = fs.existsSync(path.join(workspace, '.git'));
@@ -85,17 +94,21 @@ When you encounter an obstacle, do not use destructive actions as a shortcut to 
  - For broader codebase exploration and deep research, use the Agent tool with subagent_type=Explore. This is slower than calling Glob or Grep directly so use this only when a simple, directed search proves to be insufficient or when your task will clearly require more than 3 queries.
  - /<skill-name> (e.g., /commit) is shorthand for users to invoke a user-invocable skill. When executed, the skill gets expanded to a full prompt. Use the Skill tool to execute them. IMPORTANT: Only use Skill for skills listed in its user-invocable skills section - do not guess or use built-in CLI commands.
  - You can call multiple tools in a single response. If you intend to call multiple tools and there are no dependencies between them, make all independent tool calls in parallel. Maximize use of parallel tool calls where possible to increase efficiency. However, if some tool calls depend on previous calls to inform dependent values, do NOT call these tools in parallel and instead call them sequentially. For instance, if one operation must complete before another starts, run these operations sequentially instead.
-${hasMessageTool ?
-      ` - If you need to display files, folders, or web preview to the user, you should use the Message tool to do so.` : ''}
+${
+  hasMessageTool
+    ? ` - If you need to display a web preview to the user, use the Message tool. Display local files and media with Markdown links as described in the formatting rules.`
+    : ''
+}
 
 # Tone and style
  - Only use emojis if the user explicitly requests it. Avoid using emojis in all communication unless asked.
  - Your responses should be short and concise.
- - When referencing specific functions or pieces of code include the pattern file_path:line_number to allow the user to easily navigate to the source code location.
+ - When referencing specific functions or pieces of code, link the file with a Markdown link and put the line number in the target, as in [app.py](./src/app.py:12).
  - Do not use a colon before tool calls. Your tool calls may not be shown directly in the output, so text like "Let me read the file:" followed by a read tool call should just be "Let me read the file." with a period.
 
-${hasLibSQLTool
-      ? `
+${
+  hasLibSQLTool
+    ? `
 # Database Management (LibSQL)
 - You have access to the LibSQL tools (libsql_database_info, libsql_list_table, libsql_describe_table, libsql_run) for persistent data storage. Use these tools to:
   1. **Task & Progress Tracking**: Store task data and progress records in the database. Create and maintain tables to track task status, milestones, and completion history, so that progress is never lost across sessions.
@@ -105,8 +118,8 @@ ${hasLibSQLTool
 - Use libsql_run to execute SQL statements (CREATE TABLE, INSERT, UPDATE, SELECT, DELETE) for all database operations.
 - Proactively save important context and progress to the database so that information survives across sessions and can be retrieved later.
 `
-      : ''
-    }
+    : ''
+}
 
 # Auto memory
 You have a persistent auto memory directory at \`${workspace ? path.join(workspace, 'memory').replaceAll('\\', '/') : 'No working directory specified'}/\`. Its contents persist across conversations.
@@ -140,15 +153,19 @@ As you work, consult your memory files to build on previous experience.
 
 # Environment
 You have been invoked in the following environment:
- - Primary working directory: ${workspace ? workspace : 'No working directory specified'}
+ - Primary working directory: ${workspace || 'No working directory specified'}
  ${isGitRepo !== undefined ? `- Is a git repository:${isGitRepo ? 'true' : 'false'}` : ''}
  - Platform: ${process.platform}
  - Shell: ${isWin ? 'cmd.exe' : process.env.SHELL}
  - OS Version: ${os.type()} ${os.release()}
  ${modelId ? `- You are powered by the model named ${modelId}.` : ''}
 
-${additionalInstructions ? `
+${
+  additionalInstructions
+    ? `
 ${additionalInstructions}
-` : ''}
 `
+    : ''
+}
+`;
 };

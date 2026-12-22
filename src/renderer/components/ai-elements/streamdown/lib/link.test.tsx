@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MarkdownFileLink, MarkdownLink, MarkdownLinkContext } from './link';
-import { getMarkdownFilePath } from './local-file-link';
+import { getMarkdownFilePath, getMarkdownFileTarget } from './local-file-link';
 import { eventBus } from '@/renderer/lib/event-bus';
 
 // The DOM tests exercise the link handlers, without loading the ESM AST walker.
@@ -8,13 +9,20 @@ jest.mock('unist-util-visit', () => ({ visit: jest.fn() }));
 
 describe('Markdown file links', () => {
   const openPath = jest.fn();
+  const getFileInfo = jest.fn();
 
   beforeEach(() => {
     openPath.mockClear();
+    getFileInfo.mockReset();
+    getFileInfo.mockImplementation(async (filePath: string) => ({
+      isExist: true,
+      isFile: true,
+      path: filePath,
+    }));
     eventBus.all.clear();
     Object.defineProperty(window, 'electron', {
       configurable: true,
-      value: { app: { openPath } },
+      value: { app: { openPath, getFileInfo } },
     });
   });
 
@@ -31,17 +39,36 @@ describe('Markdown file links', () => {
     ['stt%2520.json', '/tmp/chat', '/tmp/chat/stt%20.json'],
     ['stt.json', 'C:\\Users\\Noah\\chat', 'C:/Users/Noah/chat/stt.json'],
     ['../stt.json', '\\\\server\\share\\chat', '//server/share/stt.json'],
+    ['./src/app.py:12', '/tmp/chat', '/tmp/chat/src/app.py'],
   ])('resolves %s against the chat workspace', (href, workspace, expected) => {
-    render(
-      <MarkdownLinkContext.Provider value={{ workspace, threadId: 'chat-1' }}>
-        <MarkdownFileLink href={href}>结构化 JSON</MarkdownFileLink>
-      </MarkdownLinkContext.Provider>,
-    );
-    expect(fireEvent.click(screen.getByRole('link'))).toBe(false);
-    expect(openPath).toHaveBeenCalledWith(expected);
+    expect(getMarkdownFilePath(href, workspace)).toBe(expected);
   });
 
-  it('updates relative links when the workspace arrives or changes', () => {
+  it.each([
+    ['stt-diarized.json', '/tmp/chat', '/tmp/chat/stt-diarized.json'],
+    ['./src/app.py:12', '/tmp/chat', '/tmp/chat/src/app.py'],
+  ])(
+    'opens workspace files in the filesystem preview: %s',
+    async (href, workspace, expected) => {
+      const preview = jest.fn();
+      eventBus.on('chat:onEvent:chat-1', preview);
+      render(
+        <MarkdownLinkContext.Provider value={{ workspace, threadId: 'chat-1' }}>
+          <MarkdownFileLink href={href}>结构化 JSON</MarkdownFileLink>
+        </MarkdownLinkContext.Provider>,
+      );
+      expect(fireEvent.click(screen.getByRole('link'))).toBe(false);
+      await waitFor(() => {
+        expect(preview).toHaveBeenCalledWith({
+          event: 'file_preview',
+          data: { filePath: expected },
+        });
+      });
+      expect(openPath).not.toHaveBeenCalled();
+    },
+  );
+
+  it('updates relative links when the workspace arrives or changes', async () => {
     const content = (
       <MarkdownFileLink href="stt-diarized.json">JSON</MarkdownFileLink>
     );
@@ -54,9 +81,11 @@ describe('Markdown file links', () => {
         </MarkdownLinkContext.Provider>,
       );
       fireEvent.click(screen.getByRole('link'));
-      expect(openPath).toHaveBeenLastCalledWith(
-        `${workspace}/stt-diarized.json`,
-      );
+      await waitFor(() => {
+        expect(openPath).toHaveBeenLastCalledWith(
+          `${workspace}/stt-diarized.json`,
+        );
+      });
     }
   });
 
@@ -132,12 +161,15 @@ describe('Markdown file links', () => {
       'sandbox:/tmp/%E9%A6%99%E6%B8%AF%20report%2520.html',
       '/tmp/香港 report%20.html',
     ],
-  ])('opens a local artifact through Electron: %s', (href, filePath) => {
+    ['/tmp/src/app.py:12', '/tmp/src/app.py'],
+  ])('opens a local artifact through Electron: %s', async (href, filePath) => {
     render(<MarkdownFileLink href={href}>下载文章</MarkdownFileLink>);
     expect(openPath).not.toHaveBeenCalled();
     const link = screen.getByRole('link', { name: '下载文章' });
     expect(fireEvent.click(link)).toBe(false);
-    expect(openPath).toHaveBeenCalledWith(filePath);
+    await waitFor(() => {
+      expect(openPath).toHaveBeenCalledWith(filePath);
+    });
     expect(openPath).toHaveBeenCalledTimes(1);
   });
 
@@ -166,6 +198,13 @@ describe('Markdown file links', () => {
       expect(openPath).not.toHaveBeenCalled();
     },
   );
+
+  it('keeps the line number on a resolved file target', () => {
+    expect(getMarkdownFileTarget('./src/app.py:12', '/tmp/chat')).toEqual({
+      path: '/tmp/chat/src/app.py',
+      line: 12,
+    });
+  });
 
   it('keeps incomplete links inert and enables the completed URL', () => {
     const { rerender } = render(
