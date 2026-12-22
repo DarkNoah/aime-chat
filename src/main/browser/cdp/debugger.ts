@@ -28,6 +28,10 @@ class DebugSession implements CdpConnection {
     ) => Promise<unknown>,
   ) {}
 
+  get closed() {
+    return this.disposed;
+  }
+
   emitEvent(event: CdpEvent) {
     this.event.fire(event);
   }
@@ -98,7 +102,7 @@ export class TabDebugger {
   /** Whether a client (not this class) currently holds a session on the page. */
   get hasClientSessions() {
     return [...this.sessions.values()].some(
-      (session) => session.targetId === this.targetId,
+      (session) => !session.closed && session.targetId === this.targetId,
     );
   }
 
@@ -119,7 +123,8 @@ export class TabDebugger {
     )) as { sessionId: string };
     // Chromium announces the session before it answers the attach.
     const session = this.sessions.get(sessionId);
-    if (!session) throw new Error(`Failed to attach to target ${targetId}`);
+    if (!session || session.closed)
+      throw new Error(`Failed to attach to target ${targetId}`);
     return session;
   }
 
@@ -191,9 +196,15 @@ export class TabDebugger {
     this.closeAllSessions();
   };
 
+  /** Forget the session first so its close listener never echoes a native detach. */
+  private forgetSession(sessionId: string) {
+    const session = this.sessions.get(sessionId);
+    this.sessions.delete(sessionId);
+    session?.dispose();
+  }
+
   private closeAllSessions() {
-    for (const session of [...this.sessions.values()]) session.dispose();
-    this.sessions.clear();
+    for (const id of [...this.sessions.keys()]) this.forgetSession(id);
     for (const targetId of [...this.knownTargetInfos.keys()]) {
       this.knownTargetInfos.delete(targetId);
       this.targetDestroyed.fire(targetId);
@@ -214,7 +225,7 @@ export class TabDebugger {
         sessionId || undefined,
       );
     } else if (method === 'Target.detachedFromTarget') {
-      this.sessions.get(params.sessionId)?.dispose();
+      this.forgetSession(params.sessionId);
     } else if (method === 'Target.targetDestroyed') {
       this.destroyTarget(params.targetId);
     } else if (method === 'Target.targetInfoChanged' && !sessionId) {
@@ -237,7 +248,7 @@ export class TabDebugger {
   /** Sessions of a destroyed target close before listeners hear about it, so none observe stale sessions. */
   private destroyTarget(targetId: string) {
     for (const session of [...this.sessions.values()])
-      if (session.targetId === targetId) session.dispose();
+      if (session.targetId === targetId) this.forgetSession(session.sessionId);
     if (this.knownTargetInfos.delete(targetId))
       this.targetDestroyed.fire(targetId);
   }
@@ -264,19 +275,29 @@ export class TabDebugger {
       (method, params, id) => this.sendCommand(method, params, id),
     );
     this.sessions.set(sessionId, session);
-    const unsubscribe = session.onClose(() => {
-      unsubscribe();
+    session.onClose(() => {
       if (this.sessions.get(sessionId) !== session) return;
-      this.sessions.delete(sessionId);
-      if (
-        this.disposed ||
-        this.webContents.isDestroyed() ||
-        !this.electronDebugger.isAttached()
-      )
-        return;
-      void this.electronDebugger
-        .sendCommand('Target.detachFromTarget', { sessionId }, parentSessionId)
-        .catch(() => undefined);
+      // Playwright can release a service worker inside Target.attachedToTarget.
+      // Even microtasks can run before Chromium finishes AutoAttach. Detaching
+      // there frees the native session while Chromium is still using it.
+      setImmediate(() => {
+        // Chromium may already have detached it or destroyed the target.
+        if (this.sessions.get(sessionId) !== session) return;
+        this.sessions.delete(sessionId);
+        if (
+          this.disposed ||
+          this.webContents.isDestroyed() ||
+          !this.electronDebugger.isAttached()
+        )
+          return;
+        void this.electronDebugger
+          .sendCommand(
+            'Target.detachFromTarget',
+            { sessionId },
+            parentSessionId,
+          )
+          .catch(() => undefined);
+      });
     });
     this.sessionCreated.fire({ session, waitingForDebugger });
   }

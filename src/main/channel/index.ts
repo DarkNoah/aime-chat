@@ -24,6 +24,7 @@ import { channel } from '../ipc/IpcController';
 import { TelegramChannelRuntime } from './telegram';
 import { appManager } from '../app';
 import { WeixinChannelRuntime } from './weixin';
+import { writeWeixinConfig } from './weixin/config';
 
 const MASKED_TOKEN = '********';
 const PAIRING_CODE_TTL_MS = 10 * 60 * 1000;
@@ -358,8 +359,9 @@ class ChannelManager extends BaseManager {
   ): WeixinChannel {
     const botToken = input.config.botToken?.trim();
     const previousToken = existing?.config.botToken?.trim();
-    const nextProjectId = input.config.currentProjectId?.trim() || '';
     const previousProjectId = existing?.config.currentProjectId?.trim() || '';
+    const nextProjectId =
+      input.config.currentProjectId?.trim() ?? previousProjectId;
     const shouldResetThread = nextProjectId !== previousProjectId;
 
     return {
@@ -383,6 +385,7 @@ class ChannelManager extends BaseManager {
         loginUserId:
           input.config.loginUserId?.trim() || existing?.config.loginUserId?.trim() || '',
         getUpdatesBuf: existing?.config.getUpdatesBuf ?? '',
+        modelId: input.config.modelId?.trim() ?? existing?.config.modelId ?? '',
         currentProjectId: nextProjectId,
         currentThreadId: shouldResetThread
           ? ''
@@ -409,6 +412,24 @@ class ChannelManager extends BaseManager {
       throw new Error('Channel name is required');
     }
 
+    const { nextChannel, keepConnection } =
+      input.type === 'weixin'
+        ? await writeWeixinConfig(() => this.persistChannel(input))
+        : await this.persistChannel(input);
+
+    const runtime = this.runtimeMap.get(nextChannel.id);
+    if (runtime?.runtime) {
+      if (keepConnection && runtime.status === 'running') {
+        this.syncRuntimeChannel(nextChannel);
+      } else {
+        await this.restart(nextChannel.id);
+      }
+    }
+
+    return sanitizeChannel(nextChannel, this.runtimeMap.get(nextChannel.id));
+  }
+
+  private async persistChannel(input: SaveChannelInput) {
     const existing = input.id
       ? ((await this.channelsRepository.findOneBy({ id: input.id })) as ChannelConfig | null) ?? undefined
       : undefined;
@@ -429,13 +450,22 @@ class ChannelManager extends BaseManager {
     }
 
     await this.saveChannelRecord(nextChannel);
-
-    const runtime = this.runtimeMap.get(nextChannel.id);
-    if (runtime?.runtime) {
-      await this.restart(nextChannel.id);
-    }
-
-    return sanitizeChannel(nextChannel, this.runtimeMap.get(nextChannel.id));
+    const keepConnection =
+      existing?.type === 'weixin' &&
+      nextChannel.type === 'weixin' &&
+      (
+        [
+          'botToken',
+          'accountId',
+          'loginUserId',
+          'baseUrl',
+          'routeTag',
+          'currentProjectId',
+        ] as const
+      ).every(
+        (key) => (existing.config[key] ?? '') === nextChannel.config[key],
+      );
+    return { nextChannel, keepConnection };
   }
 
   @channel(ChannelChannel.Delete)

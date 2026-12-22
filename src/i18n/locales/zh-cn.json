@@ -1063,6 +1063,11 @@
     "kb_item_count": "{{count}} 条内容"
   },
   "channels": {
+    "project": "项目",
+    "weixin_model": "频道模型",
+    "follow_defaults": "跟随默认设置",
+    "weixin_model_selected": "仅此频道使用 {{model}}。模型不可用时会尝试应用默认模型。",
+    "weixin_model_default": "按项目、智能体、应用的顺序使用已启用的默认模型。也可在微信私聊发送 /model 切换。",
     "saved": "频道已保存",
     "deleted": "频道已删除",
     "summary": "共 {{count}} 个频道，{{running}} 个运行中",

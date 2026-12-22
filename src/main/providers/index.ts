@@ -546,7 +546,6 @@ class ProvidersManager extends BaseManager {
 
     const output: Provider[] = [];
     for (const providerData of filteredData) {
-      const provider = await this.getProvider(providerData.id);
       output.push({
         id: providerData.id,
         name: providerData.name,

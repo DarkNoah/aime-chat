@@ -21,6 +21,7 @@ import { BrowserTab } from './tab';
 import type { CdpTabHost } from './cdp/group';
 import { Emitter, once } from './event';
 import { normalizeBrowserUrl } from './url';
+import { isAllowedBrowserRequest } from './protocol';
 import { chromeUserAgent } from './user-agent';
 import { readBrowserPage } from './read-page';
 import { browserProfilePath, migrateBrowserProfile } from './profile';
@@ -153,6 +154,19 @@ export class ThreadBrowserManager implements CdpTabHost {
       this.browserSession.setCertificateVerifyProc((_request, callback) =>
         callback(isInsecureTlsEnabled() ? 0 : -3),
       );
+      // Chromium must not launch OS protocol handlers on its own; tabs decide
+      // after a real user gesture, matching a normal browser.
+      this.browserSession.setPermissionRequestHandler(
+        (_wc, permission, callback) => {
+          callback(permission !== 'openExternal');
+        },
+      );
+      this.browserSession.setPermissionCheckHandler(
+        (_wc, permission) => permission !== 'openExternal',
+      );
+      this.browserSession.webRequest.onBeforeRequest((details, callback) => {
+        callback({ cancel: !isAllowedBrowserRequest(details.url) });
+      });
       if (this.proxy)
         this.proxyReady = this.browserSession.setProxy(this.proxy);
       this.browserSession.on('will-download', (_event, item, wc) =>
