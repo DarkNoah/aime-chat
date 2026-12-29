@@ -21,6 +21,7 @@ import { pausePackageCacheWarmup } from '../../tools/code/python-package-cache';
 
 jest.mock('electron', () => ({
   app: { getPath: () => '/test', getAppPath: () => '/app' },
+  net: { isOnline: () => true },
 }));
 jest.mock('..', () => ({ appManager: { toast: jest.fn() } }));
 jest.mock('../../utils/shell', () => ({
@@ -45,6 +46,8 @@ jest.mock('../../tools/code/python-package-cache', () => ({
   pausePackageCacheWarmup: jest.fn(),
   getCodeExecutionPackageCachePaths: jest.fn(),
   scheduleCodeExecutionPackageCacheWarmup: jest.fn(),
+  ensureCodeExecutionPackageCache: jest.fn(async () => true),
+  readCodeExecutionPackageCache: jest.fn(async () => ({ packages: [] })),
 }));
 
 const receipt = {

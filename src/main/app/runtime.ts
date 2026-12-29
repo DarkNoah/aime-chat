@@ -28,6 +28,8 @@ import {
   CODE_EXECUTION_PACKAGE_INDEX,
   getCodeExecutionPackageCachePaths,
   scheduleCodeExecutionPackageCacheWarmup as schedulePackageCacheWarmup,
+  ensureCodeExecutionPackageCache as ensurePackageCache,
+  readCodeExecutionPackageCache,
   withCodeExecutionPackageCache,
   pausePackageCacheWarmup,
 } from '../tools/code/python-package-cache';
@@ -52,6 +54,9 @@ export const uv: RuntimeInfo['uv'] = {
     pipPath: undefined,
     pythonVersion: undefined,
     pipVersion: undefined,
+  },
+  packageCache: {
+    packages: [],
   },
 };
 
@@ -109,13 +114,25 @@ const runCommand = async (
   return result;
 };
 
+function getPackageCacheWarmupDependencies() {
+  return {
+    runCommand,
+    log: (
+      level: 'info' | 'error',
+      message: string,
+      data: Record<string, unknown>,
+    ) => appLog.write(level, message, data),
+  };
+}
+
 export function scheduleCodeExecutionPackageCacheWarmup(
   runtime?: RuntimeInfo['uv'],
 ) {
-  schedulePackageCacheWarmup(runtime, {
-    runCommand,
-    log: (level, message, data) => appLog.write(level, message, data),
-  });
+  schedulePackageCacheWarmup(runtime, getPackageCacheWarmupDependencies());
+}
+
+export function ensureCodeExecutionPackageCache(runtime?: RuntimeInfo['uv']) {
+  return ensurePackageCache(runtime, getPackageCacheWarmupDependencies());
 }
 
 function getDefaultNvmDir() {
@@ -279,6 +296,111 @@ export function ensurePythonRuntimeEnvironment(uvDir: string) {
   });
 }
 
+export async function getUVRuntime(refresh = false, ignoreInstalling = false) {
+  if ((!ignoreInstalling && uv.status === 'installing') || refresh === false) {
+    return uv;
+  }
+  const isWindows = process.platform === 'win32';
+  const uvPath = path.join(
+    getRuntimeDirectory(),
+    'bin',
+    isWindows ? 'uv.exe' : 'uv',
+  );
+
+  if (!fs.existsSync(uvPath)) {
+    uv.status = 'not_installed';
+    uv.installed = false;
+    uv.path = undefined;
+    uv.dir = undefined;
+    uv.version = undefined;
+    uv.pythonRuntime = {
+      installed: false,
+      dir: undefined,
+      pythonPath: undefined,
+      pipPath: undefined,
+      pythonVersion: undefined,
+      pipVersion: undefined,
+    };
+    return uv;
+  }
+  const result = await runCommand(
+    `${isWindows ? 'uv.exe' : './uv'} --version`,
+    {
+      timeout: 1000 * 5,
+      cwd: path.dirname(uvPath),
+    },
+  );
+  if (result.code === 0 && result.stdout.startsWith('uv ')) {
+    uv.status = 'installed';
+    uv.installed = true;
+    uv.path = uvPath;
+    uv.dir = path.dirname(uvPath);
+    [, uv.version] = result.stdout.split(' ');
+    uv.pythonRuntime = await getUVPythonRuntimeInfo();
+    return uv;
+  }
+  uv.status = 'not_installed';
+  uv.installed = false;
+  uv.path = undefined;
+  uv.dir = undefined;
+  uv.version = undefined;
+  uv.pythonRuntime = { installed: false };
+  return uv;
+}
+
+function markUVInstalling() {
+  uv.status = 'installing';
+  uv.installed = false;
+}
+
+async function finishUVRuntimeInstall(notifySuccess: boolean) {
+  const uvRuntime = await getUVRuntime(true, true);
+  if (uvRuntime?.status !== 'installed' || !uvRuntime.dir) {
+    appManager.toast('Failed to initialize UV Runtime', { type: 'error' });
+    uv.status = 'not_installed';
+    uv.installed = false;
+    return uv;
+  }
+
+  // Keep the runtime in installing state until Python and the offline
+  // dependency cache are both ready.
+  markUVInstalling();
+
+  const pythonRuntimeReady = await ensurePythonRuntimeEnvironment(
+    uvRuntime.dir,
+  );
+  uv.pythonRuntime = await getUVPythonRuntimeInfo();
+  if (!pythonRuntimeReady || !uv.pythonRuntime?.installed) {
+    appManager.toast('UV Runtime installed, but Python runtime setup failed', {
+      type: 'error',
+    });
+    uv.status = 'installed';
+    uv.installed = true;
+    return uv;
+  }
+
+  const packagesReady = await ensureCodeExecutionPackageCache({
+    ...uv,
+    installed: true,
+    path: uv.path,
+    pythonRuntime: uv.pythonRuntime,
+  });
+  uv.status = 'installed';
+  uv.installed = true;
+  if (!packagesReady) {
+    appManager.toast(
+      'UV Runtime installed, but Python offline dependencies failed to download',
+      { type: 'error' },
+    );
+    return uv;
+  }
+
+  if (notifySuccess) {
+    appManager.toast('UV Runtime installed successfully', { type: 'success' });
+  }
+  return uv;
+}
+
 export async function installUVRuntime() {
   const isWindows = process.platform === 'win32';
   const uvPath = path.join(
@@ -286,75 +408,53 @@ export async function installUVRuntime() {
     'bin',
     isWindows ? 'uv.exe' : 'uv',
   );
-  if (fs.existsSync(uvPath)) {
-    const uvRuntime = await getUVRuntime(true);
-    if (uvRuntime?.dir) {
-      await ensurePythonRuntimeEnvironment(uvRuntime.dir);
-      uv.pythonRuntime = await getUVPythonRuntimeInfo();
-    }
-    return;
-  }
   if (uv.status === 'installing') {
-    return;
+    return uv;
   }
-  uv.status = 'installing';
-  let success = false;
-  try {
-    if (process.platform != 'win32') {
-      const result = await runCommand(
-        `curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="${path.dirname(uvPath)}" UV_NO_MODIFY_PATH=1 sh`,
-      );
-      if (result.code === 0) success = true;
-    } else {
-      const result = await runCommand(
-        [
-          '-ExecutionPolicy',
-          'ByPass',
-          '-Command',
-          'irm https://astral.sh/uv/install.ps1 | iex',
-        ],
 
-        {
-          env: {
-            UV_INSTALL_DIR: path.dirname(uvPath),
-            UV_NO_MODIFY_PATH: '1',
+  const alreadyPresent = fs.existsSync(uvPath);
+  markUVInstalling();
+
+  if (!alreadyPresent) {
+    let success = false;
+    try {
+      if (process.platform != 'win32') {
+        const result = await runCommand(
+          `curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="${path.dirname(uvPath)}" UV_NO_MODIFY_PATH=1 sh`,
+        );
+        if (result.code === 0) success = true;
+      } else {
+        const result = await runCommand(
+          [
+            '-ExecutionPolicy',
+            'ByPass',
+            '-Command',
+            'irm https://astral.sh/uv/install.ps1 | iex',
+          ],
+
+          {
+            env: {
+              UV_INSTALL_DIR: path.dirname(uvPath),
+              UV_NO_MODIFY_PATH: '1',
+            },
+            usePowerShell: true,
           },
-          usePowerShell: true,
-        },
-      );
-      if (result.code === 0) success = true;
+        );
+        if (result.code === 0) success = true;
+      }
+    } catch {
+      success = false;
     }
-  } catch {
-    success = false;
-  }
 
-  if (success) {
-    uv.status = 'installed';
-
-    const uvRuntime = await getUVRuntime(true);
-    if (uvRuntime?.status !== 'installed' || !uvRuntime.dir) {
-      appManager.toast('Failed to initialize UV Runtime', { type: 'error' });
+    if (!success) {
+      appManager.toast('Failed to install UV Runtime', { type: 'error' });
       uv.status = 'not_installed';
+      uv.installed = false;
       return uv;
     }
-
-    const pythonRuntimeReady = await ensurePythonRuntimeEnvironment(
-      uvRuntime.dir,
-    );
-    if (!pythonRuntimeReady) {
-      appManager.toast('UV Runtime installed, but Python runtime setup failed', {
-        type: 'error',
-      });
-      return uvRuntime;
-    }
-    uv.pythonRuntime = await getUVPythonRuntimeInfo();
-
-    appManager.toast('UV Runtime installed successfully', { type: 'success' });
-    return uvRuntime;
-  } else {
-    appManager.toast('Failed to install UV Runtime', { type: 'error' });
-    uv.status = 'not_installed';
   }
+
+  return finishUVRuntimeInstall(!alreadyPresent);
 }
 export async function unInstallUVRuntime() {
   const isWindows = process.platform === 'win32';
@@ -390,54 +490,6 @@ export async function unInstallUVRuntime() {
     await fs.promises.rm(uv_venv_dir, { recursive: true });
   }
   await getUVRuntime(true);
-}
-export async function getUVRuntime(refresh = false) {
-  if (uv.status === 'installing' || refresh == false) {
-    return uv;
-  }
-  const isWindows = process.platform === 'win32';
-  const uvPath = path.join(
-    getRuntimeDirectory(),
-    'bin',
-    isWindows ? 'uv.exe' : 'uv',
-  );
-
-  if (!fs.existsSync(uvPath)) {
-    uv.status = 'not_installed';
-    uv.installed = false;
-    uv.path = undefined;
-    uv.dir = undefined;
-    uv.version = undefined;
-    uv.pythonRuntime = {
-      installed: false,
-      dir: undefined,
-      pythonPath: undefined,
-      pipPath: undefined,
-      pythonVersion: undefined,
-      pipVersion: undefined,
-    };
-    return uv;
-  }
-  const result = await runCommand(`${isWindows ? 'uv.exe' : './uv'} --version`, {
-    timeout: 1000 * 5,
-    cwd: path.dirname(uvPath),
-  });
-  if (result.code === 0 && result.stdout.startsWith('uv ')) {
-    uv.status = 'installed';
-    uv.installed = true;
-    uv.path = uvPath;
-    uv.dir = path.dirname(uvPath);
-    uv.version = result.stdout.split(' ')[1];
-    uv.pythonRuntime = await getUVPythonRuntimeInfo();
-    return uv;
-  }
-  uv.status = 'not_installed';
-  uv.installed = false;
-  uv.path = undefined;
-  uv.dir = undefined;
-  uv.version = undefined;
-  uv.pythonRuntime = { installed: false };
-  return uv;
 }
 function resetNodeRuntimeState() {
   node.status = 'not_installed';
@@ -1309,14 +1361,21 @@ export class RuntimeManager extends BaseManager {
   async getRuntimeInfo(refresh = false): Promise<RuntimeInfo> {
     // A status read must not probe half-removed environments or reset an
     // installer's state. Mutations verify their target before releasing this lock.
-    if (!refresh || this.operation || this.changingDirectory)
-      return { uv, bun, node, paddleOcr, qwenAudio };
-    if (!this.refreshing) {
-      this.refreshing = this.refreshRuntimeInfo().finally(() => {
-        this.refreshing = undefined;
-      });
+    let info: RuntimeInfo;
+    if (!refresh || this.operation || this.changingDirectory) {
+      info = { uv, bun, node, paddleOcr, qwenAudio };
+    } else {
+      if (!this.refreshing) {
+        this.refreshing = this.refreshRuntimeInfo().finally(() => {
+          this.refreshing = undefined;
+        });
+      }
+      info = await this.refreshing;
     }
-    return this.refreshing;
+    if (info.uv) {
+      info.uv.packageCache = await readCodeExecutionPackageCache();
+    }
+    return info;
   }
 
   async migrateRuntimeDirectory(
@@ -1601,7 +1660,12 @@ export class RuntimeManager extends BaseManager {
             'UV is installed, but its managed Python environment is not ready',
           );
         }
-        scheduleCodeExecutionPackageCacheWarmup(uv);
+        const packagesReady = await ensureCodeExecutionPackageCache(uv);
+        if (!packagesReady) {
+          throw runtimeError(
+            'UV is installed, but Python offline dependencies failed to download',
+          );
+        }
       }
       if (id === 'uv') {
         await getPaddleOcrRuntime(true);

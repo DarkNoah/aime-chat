@@ -1,4 +1,9 @@
+import { filesize } from 'filesize';
 import { resizeReadImageData } from './read-image';
+
+function imageCompressedReminder(originalBytes: number, outputBytes: number) {
+  return `<system-reminder>This image was compressed. Original size: ${filesize(originalBytes)}. Compressed size: ${filesize(outputBytes)}.</system-reminder>`;
+}
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -259,9 +264,10 @@ function unwrapToolOutput(output: unknown) {
 }
 
 /**
- * Shapes Read's raw execution result and limits image pixels for the next model
- * turn without changing the value returned to UI, manual tool calls, Extract,
- * or knowledge-base code.
+ * Shapes Read's raw execution result and limits image pixels and bytes for the
+ * next model turn without changing the value returned to UI, manual tool calls,
+ * or knowledge-base code. Extract applies the same image limits separately
+ * before sending content to its own model.
  */
 export async function toReadModelOutput(
   output: unknown,
@@ -287,9 +293,19 @@ export async function toReadModelOutput(
           modelPart.data,
           modelPart.mediaType,
         );
+        if (imageData.compressed) {
+          parts.push({
+            type: 'text',
+            text: imageCompressedReminder(
+              imageData.originalBytes,
+              imageData.outputBytes,
+            ),
+          });
+        }
         parts.push({
           ...modelPart,
-          ...imageData,
+          data: imageData.data,
+          mediaType: imageData.mediaType,
         });
       } else {
         parts.push(modelPart);
