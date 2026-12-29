@@ -226,6 +226,12 @@ export interface RuntimeInfo {
       pythonVersion?: string;
       pipVersion?: string;
     };
+    packageCache?: {
+      packages: {
+        name: string;
+        version?: string;
+      }[];
+    };
   };
   bun: {
     status: 'installed' | 'not_installed' | 'installing' | undefined;

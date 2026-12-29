@@ -8,6 +8,7 @@ import { providersManager } from '@/main/providers';
 import { isString, isUrl } from '@/utils/is';
 import { toolsManager } from '..';
 import { Read } from '../file-system/read';
+import { prepareModelImageContent } from '../file-system/read-image';
 import { WebFetch } from '../web/web-fetch';
 import { appManager } from '@/main/app';
 import { ReturnDocument } from 'typeorm';
@@ -304,7 +305,9 @@ ${additionalPrompt ? `Additional prompt: \n${additionalPrompt}` : ''}`,
     const model = await providersManager.getLanguageModel(
       modeId
     );
-    const content = await this.readSourceContent(source, options, modeId);
+    const content = await prepareModelImageContent(
+      await this.readSourceContent(source, options, modeId),
+    );
 
     console.log('准备提取内容... ' + source);
     if (additionalPrompt) {

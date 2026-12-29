@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { filesize } from 'filesize';
 import sharp from 'sharp';
 import { toReadModelOutput } from '../read-model-output';
 
@@ -194,4 +195,44 @@ describe('toReadModelOutput', () => {
       ).toBeLessThanOrEqual(3);
     },
   );
+
+  it('compresses images over 5MB and tells the model the image was compressed', async () => {
+    const raw = Buffer.alloc(1600 * 1200 * 3);
+    for (let i = 0; i < raw.length; i += 1) {
+      raw[i] = (i * 47 + 13) % 256;
+    }
+    const original = await sharp(raw, {
+      raw: { width: 1600, height: 1200, channels: 3 },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    const data = original.toString('base64');
+    const rawResult = {
+      content: [
+        { type: 'text', text: 'Image metadata' },
+        { type: 'image', data, mimeType: 'image/png' },
+      ],
+    };
+
+    const result = await toReadModelOutput(rawResult);
+
+    expect(result.type).toBe('content');
+    if (result.type !== 'content') throw new Error('Expected image content');
+    expect(result.value[0]).toEqual(rawResult.content[0]);
+    const image = result.value[2];
+    if (image.type !== 'image-data') throw new Error('Expected inline image');
+    const compressedBytes = Buffer.from(image.data, 'base64').length;
+    expect(result.value[1]).toEqual({
+      type: 'text',
+      text: `<system-reminder>This image was compressed. Original size: ${filesize(original.length)}. Compressed size: ${filesize(compressedBytes)}.</system-reminder>`,
+    });
+    expect(image.mediaType).toBe('image/jpeg');
+    expect(image.data).not.toBe(data);
+    expect(compressedBytes).toBeLessThanOrEqual(5 * 1024 * 1024);
+    expect(rawResult.content[1]).toEqual({
+      type: 'image',
+      data,
+      mimeType: 'image/png',
+    });
+  });
 });

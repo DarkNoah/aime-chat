@@ -7,6 +7,10 @@ import { runCommand } from '../../utils/shell';
 import { getRuntimeDirectory, setRuntimeDirectory } from '../runtime-directory';
 import { inspectManagedPythonRuntime } from '../python-runtime-environment';
 import {
+  ensureCodeExecutionPackageCache,
+  readCodeExecutionPackageCache,
+} from '../../tools/code/python-package-cache';
+import {
   bun,
   node,
   paddleOcr,
@@ -21,6 +25,7 @@ import {
 
 jest.mock('electron', () => ({
   app: { getPath: () => '/test/user-data', getAppPath: () => '/test/app' },
+  net: { isOnline: () => true },
 }));
 jest.mock('fs', () => ({
   existsSync: jest.fn(),
@@ -43,8 +48,12 @@ jest.mock('../python-runtime-environment', () => ({
 }));
 jest.mock('../../tools/code/python-package-cache', () => ({
   scheduleCodeExecutionPackageCacheWarmup: jest.fn(),
+  ensureCodeExecutionPackageCache: jest.fn(async () => true),
   getCodeExecutionPackageCachePaths: () => ({ uvCache: '/test/cache' }),
   pausePackageCacheWarmup: jest.fn(() => jest.fn()),
+  withCodeExecutionPackageCache: (env = {}) => env,
+  CODE_EXECUTION_PACKAGE_INDEX: 'https://example.test/simple/',
+  readCodeExecutionPackageCache: jest.fn(async () => ({ packages: [] })),
 }));
 
 const routes = new Map<string, RequestHandler>();
@@ -100,6 +109,8 @@ beforeEach(() => {
   }
   uv.pythonRuntime = { installed: false };
   node.npmVersion = undefined;
+  jest.mocked(ensureCodeExecutionPackageCache).mockResolvedValue(true);
+  jest.mocked(readCodeExecutionPackageCache).mockResolvedValue({ packages: [] });
   jest
     .mocked(fs.existsSync)
     .mockImplementation((file) => files.has(String(file)));
@@ -454,6 +465,102 @@ it('uninstalls UV and managed Python without deleting dependent environments or 
   expect(files.has(qwenDir)).toBe(true);
   expect(files.has(modelDir)).toBe(true);
   expect(qwenAudio.installed).toBe(false);
+});
+
+it('waits for Python offline dependencies before marking UV installed', async () => {
+  const uvPath = path.join(
+    root,
+    'bin',
+    process.platform === 'win32' ? 'uv.exe' : 'uv',
+  );
+  let finishPackages: (ready: boolean) => void = () => undefined;
+  let markEnsureStarted: () => void = () => undefined;
+  const ensureStarted = new Promise<void>((resolve) => {
+    markEnsureStarted = resolve;
+  });
+  jest.mocked(ensureCodeExecutionPackageCache).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishPackages = resolve;
+        markEnsureStarted();
+      }),
+  );
+  jest.mocked(runCommand).mockImplementation(async (command) => {
+    const text = String(command);
+    if (
+      text.includes('https://astral.sh/uv/install.sh') ||
+      text.includes('uv/install.ps1')
+    ) {
+      files.add(uvPath);
+      return commandResult();
+    }
+    if (text.includes('--version') && files.has(uvPath)) {
+      return commandResult(0, 'uv 0.9.0\n');
+    }
+    return commandResult(1);
+  });
+
+  const pending = runtimeManager.installRuntime('uv');
+  await ensureStarted;
+  expect(uv.status).toBe('installing');
+  expect(uv.installed).toBe(false);
+  expect((await runtimeManager.getRuntimeInfo(true)).uv?.status).toBe(
+    'installing',
+  );
+
+  finishPackages(true);
+  await expect(pending).resolves.toMatchObject({
+    installed: true,
+    status: 'installed',
+  });
+  expect(ensureCodeExecutionPackageCache).toHaveBeenCalled();
+});
+
+it('fails UV installation when Python offline dependencies cannot be downloaded', async () => {
+  const uvPath = path.join(
+    root,
+    'bin',
+    process.platform === 'win32' ? 'uv.exe' : 'uv',
+  );
+  jest.mocked(ensureCodeExecutionPackageCache).mockResolvedValue(false);
+  jest.mocked(runCommand).mockImplementation(async (command) => {
+    const text = String(command);
+    if (
+      text.includes('https://astral.sh/uv/install.sh') ||
+      text.includes('uv/install.ps1')
+    ) {
+      files.add(uvPath);
+      return commandResult();
+    }
+    if (text.includes('--version') && files.has(uvPath)) {
+      return commandResult(0, 'uv 0.9.0\n');
+    }
+    return commandResult(1);
+  });
+
+  await expect(runtimeManager.installRuntime('uv')).rejects.toThrow(
+    'Python offline dependencies failed to download',
+  );
+});
+
+it('includes the current offline package cache in UV runtime info', async () => {
+  jest.mocked(readCodeExecutionPackageCache).mockResolvedValue({
+    packages: [
+      { name: 'numpy', version: '2.5.2' },
+      { name: 'pandas', version: '2.3.0' },
+    ],
+  });
+
+  await expect(runtimeManager.getRuntimeInfo(false)).resolves.toMatchObject({
+    uv: {
+      packageCache: {
+        packages: [
+          { name: 'numpy', version: '2.5.2' },
+          { name: 'pandas', version: '2.3.0' },
+        ],
+      },
+    },
+  });
 });
 
 it('rejects Agent Browser as an unknown runtime package', async () => {

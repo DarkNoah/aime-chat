@@ -1,12 +1,31 @@
 /** @jest-environment node */
 import sharp from 'sharp';
-import { MAX_READ_IMAGE_PIXELS, resizeReadImageData } from '../read-image';
+import {
+  MAX_READ_IMAGE_BYTES,
+  MAX_READ_IMAGE_PIXELS,
+  prepareModelImageContent,
+  resizeReadImageData,
+} from '../read-image';
 
 async function makeImage(width: number, height: number) {
   return sharp({
     create: { width, height, channels: 3, background: 'red' },
   })
     .png()
+    .toBuffer();
+}
+
+async function makeNoisyPng(
+  width: number,
+  height: number,
+  channels: 3 | 4 = 3,
+) {
+  const raw = Buffer.alloc(width * height * channels);
+  for (let i = 0; i < raw.length; i += 1) {
+    raw[i] = (i * 47 + 13) % 256;
+  }
+  return sharp(raw, { raw: { width, height, channels } })
+    .png({ compressionLevel: 0 })
     .toBuffer();
 }
 
@@ -55,6 +74,9 @@ describe('resizeReadImageData', () => {
       await expect(resizeReadImageData(data, 'image/png')).resolves.toEqual({
         data,
         mediaType: 'image/png',
+        compressed: false,
+        originalBytes: original.length,
+        outputBytes: original.length,
       });
     },
   );
@@ -103,5 +125,77 @@ describe('resizeReadImageData', () => {
     expect(metadata.height).toBe(4320);
     expect(metadata.width * metadata.height).toBe(MAX_READ_IMAGE_PIXELS);
     expect(metadata.orientation).toBeUndefined();
+  });
+
+  it('compresses images larger than 5MB even when pixels are within the area limit', async () => {
+    const original = await makeNoisyPng(1600, 1200);
+    expect(original.length).toBeGreaterThan(MAX_READ_IMAGE_BYTES);
+
+    const output = await resizeReadImageData(
+      original.toString('base64'),
+      'image/png',
+    );
+    const compressed = Buffer.from(output.data, 'base64');
+    const metadata = await sharp(compressed).metadata();
+
+    expect(output.compressed).toBe(true);
+    expect(output.mediaType).toBe('image/jpeg');
+    expect(output.originalBytes).toBe(original.length);
+    expect(output.outputBytes).toBe(compressed.length);
+    expect(compressed.length).toBeLessThanOrEqual(MAX_READ_IMAGE_BYTES);
+    expect(compressed.length).toBeLessThan(original.length);
+    expect(metadata.format).toBe('jpeg');
+    expect(metadata.width).toBe(1600);
+    expect(metadata.height).toBe(1200);
+  });
+
+  it('keeps transparency when compressing an oversized image with alpha', async () => {
+    const original = await makeNoisyPng(1400, 1200, 4);
+    expect(original.length).toBeGreaterThan(MAX_READ_IMAGE_BYTES);
+
+    const output = await resizeReadImageData(
+      original.toString('base64'),
+      'image/png',
+    );
+    const compressed = Buffer.from(output.data, 'base64');
+    const metadata = await sharp(compressed).metadata();
+
+    expect(output.compressed).toBe(true);
+    expect(output.mediaType).toBe('image/webp');
+    expect(compressed.length).toBeLessThanOrEqual(MAX_READ_IMAGE_BYTES);
+    expect(metadata.format).toBe('webp');
+    expect(metadata.hasAlpha).toBe(true);
+  });
+
+  it('prepares multimodal image parts for Extract with the same limits', async () => {
+    const original = await makeNoisyPng(1600, 1200);
+    const content = {
+      content: [
+        { type: 'text', text: 'Image metadata' },
+        {
+          type: 'image',
+          data: original.toString('base64'),
+          mimeType: 'image/png',
+        },
+      ],
+    };
+
+    const prepared = await prepareModelImageContent(content);
+    const image = prepared.content[1] as {
+      type: string;
+      data: string;
+      mimeType: string;
+    };
+
+    expect(prepared.content[0]).toEqual(content.content[0]);
+    expect(image.mimeType).toBe('image/jpeg');
+    expect(Buffer.from(image.data, 'base64').length).toBeLessThanOrEqual(
+      MAX_READ_IMAGE_BYTES,
+    );
+    expect(content.content[1]).toEqual({
+      type: 'image',
+      data: original.toString('base64'),
+      mimeType: 'image/png',
+    });
   });
 });

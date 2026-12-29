@@ -17,6 +17,7 @@ import {
   IconDownload,
   IconFolder,
   IconMicrophone,
+  IconChevronDown,
   IconRefresh,
   IconTrash,
 } from '@tabler/icons-react';
@@ -25,6 +26,11 @@ import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { RuntimeInfo } from '@/types/app';
 import { ScrollArea } from '@/renderer/components/ui/scroll-area';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/renderer/components/ui/collapsible';
 import RuntimeMigration from './runtime-migration';
 
 type RuntimeKey = keyof RuntimeInfo;
@@ -87,7 +93,7 @@ function Runtime() {
   >({});
 
   const getRuntimeInfo = async () => {
-    const data = await window.electron.app.getRuntimeInfo();
+    const data = await window.electron.app.getRuntimeInfo(true);
     setRuntimeInfo(data);
   };
 
@@ -164,6 +170,52 @@ function Runtime() {
       }
     }
     return badges;
+  };
+
+  const renderUVPackageCache = () => {
+    const packages = runtimeInfo?.uv?.packageCache?.packages ?? [];
+    const installed = runtimeInfo?.uv?.status === 'installed';
+    if (!installed && packages.length === 0) return null;
+
+    if (packages.length === 0) {
+      return (
+        <p className="text-xs text-muted-foreground">
+          {t('settings.runtime_page.offline_cache_empty')}
+        </p>
+      );
+    }
+
+    return (
+      <Collapsible>
+        <CollapsibleTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="group h-auto justify-start gap-1.5 px-0 text-muted-foreground hover:text-foreground"
+            aria-label={t('settings.runtime_page.offline_cache_expand')}
+          >
+            <IconChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
+            <span>
+              {t('settings.runtime_page.offline_cache')}
+              {' · '}
+              {t('settings.runtime_page.offline_cache_count', {
+                count: packages.length,
+              })}
+            </span>
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {packages.map((pkg) => (
+              <Badge key={pkg.name} variant="outline">
+                {pkg.version ? `${pkg.name} ${pkg.version}` : pkg.name}
+              </Badge>
+            ))}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    );
   };
 
   const renderActions = (def: RuntimeDef, status?: string) => {
@@ -269,7 +321,11 @@ function Runtime() {
             const Icon = def.icon;
 
             return (
-              <Item key={def.key} variant="outline" className="rounded-lg">
+              <Item
+                key={def.key}
+                variant="outline"
+                className="rounded-lg items-start"
+              >
                 <div
                   className={`flex items-center justify-center w-10 h-10 rounded-lg shrink-0 ${def.iconClass}`}
                 >
@@ -283,6 +339,7 @@ function Runtime() {
                   <ItemDescription className="truncate">
                     {t(def.descKey)}
                   </ItemDescription>
+                  {def.key === 'uv' && renderUVPackageCache()}
                   {info?.path && (
                     <Button
                       variant="link"
