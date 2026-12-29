@@ -54,7 +54,7 @@ export enum ChatEvent {
   ChatError = 'chat:chat-error',
   ChatAbort = 'chat:chat-abort',
   ChatStepFinish = 'chat:chat-step-finish',
-  ChatPendingMessageConsumed = 'chat:pending-message-consumed',
+  ChatPendingMessagesChanged = 'chat:pending-messages-changed',
   ChatThreadChanged = 'chat:chat-thread-changed',
   ChatMessageChanged = 'chat:chat-message-changed',
   BashSessionUpdated = 'chat:bash-session-updated',
@@ -252,6 +252,24 @@ export type PendingChatMessageInput = {
   injectionMode?: ChatMessageInjectionMode;
   /** @deprecated Use injectionMode. Kept for renderer IPC compatibility. */
   immediate?: boolean;
+};
+
+/** A queued user message as shown in the composer's pending list. */
+export type PendingChatMessage = {
+  id: string;
+  message: UIMessage;
+  /** Held back from injection while the user edits it. */
+  editing: boolean;
+};
+
+export type PendingChatMessagesChangedEvent = {
+  chatId: string;
+  messages: PendingChatMessage[];
+};
+
+export type UpdatePendingMessageInput = {
+  text?: string;
+  editing?: boolean;
 };
 
 export type EnqueueChatMessageInput = Omit<

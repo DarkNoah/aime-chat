@@ -128,7 +128,6 @@ export type ChatInputProps = Omit<PromptInputProps, 'onSubmit'> & {
       agentId?: string;
     },
   ) => void | boolean | Promise<void | boolean>;
-  locked?: boolean;
   threadId?: string;
   status?: ChatStatus;
   className?: string;
@@ -182,7 +181,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
     onRequireToolApprovalChange,
     prompts,
     onClearMessages,
-    locked = false,
   } = props;
 
   const { t } = useTranslation();
@@ -225,7 +223,7 @@ function ChatInputInner(props: ChatInputInnerProps) {
   const hasPendingInput =
     Boolean(controller.textInput.value?.trim()) ||
     (controller.attachments.files?.length ?? 0) > 0;
-  const submitState = getChatInputSubmitState(status, hasPendingInput, locked);
+  const submitState = getChatInputSubmitState(status, hasPendingInput);
 
   useEffect(() => {
     if (typeof requireToolApprovalProp === 'boolean') {
@@ -262,7 +260,7 @@ function ChatInputInner(props: ChatInputInnerProps) {
   }));
 
   const handleSubmit = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (status === 'streaming' && (locked || !hasPendingInput)) {
+    if (status === 'streaming' && !hasPendingInput) {
       event.preventDefault();
       onAbort?.();
     }
@@ -305,9 +303,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
 
   const handleInstantSlashItem = useCallback(
     (item: SlashCommandDefinition) => {
-      if (locked) {
-        return;
-      }
       if (item.id === 'compact') {
         onSubmit?.(
           { text: '/compact', files: [] },
@@ -320,7 +315,7 @@ function ChatInputInner(props: ChatInputInnerProps) {
         );
       }
     },
-    [locked, model, onSubmit, requireToolApproval, think, webSearch],
+    [model, onSubmit, requireToolApproval, think, webSearch],
   );
 
   return (
@@ -328,13 +323,6 @@ function ChatInputInner(props: ChatInputInnerProps) {
       <div>
         <PromptInput
           onSubmit={(e) => {
-            if (locked) {
-              if (status === 'streaming') {
-                onAbort?.();
-              }
-              return false;
-            }
-
             if (status === 'streaming' && !hasPendingInput) {
               onAbort?.();
               return false;
@@ -351,16 +339,12 @@ function ChatInputInner(props: ChatInputInnerProps) {
               status === 'submitted' ||
               !status
             ) {
-              const result = onSubmit?.(e, {
+              return onSubmit?.(e, {
                 model,
                 webSearch,
                 think,
                 requireToolApproval,
               });
-              if (status === 'streaming' || status === 'submitted') {
-                return false;
-              }
-              return result;
             }
 
             return false;
@@ -369,21 +353,19 @@ function ChatInputInner(props: ChatInputInnerProps) {
           data-mcpb-drop-exclude="true"
           globalDrop
           multiple
-          readOnly={locked}
         >
-          <ChatInputAttachment ref={attachmentRef} readOnly={locked} />
+          <ChatInputAttachment ref={attachmentRef} />
           <PromptInputBody className="flex-1 h-full">
             <PromptInputTextarea
               onSlashMenuOpen={getSlashCommands}
               onSlashItemSelect={handleInstantSlashItem}
-              readOnly={locked}
               slashItems={slashCommands}
             />
           </PromptInputBody>
           <PromptInputFooter>
             <PromptInputTools>
               <PromptInputActionMenu>
-                <PromptInputActionMenuTrigger disabled={locked} />
+                <PromptInputActionMenuTrigger />
                 <PromptInputActionMenuContent>
                   <PromptInputActionAddAttachments
                     label={t('common.add_photos_or_files')}

@@ -23,7 +23,6 @@ import { LanguageModelUsage, ToolUIPart, UIMessage } from 'ai';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ChatChangedType,
-  ChatEvent,
   ChatPreviewData,
   ChatPreviewType,
   ChatSubmitOptions,
@@ -34,6 +33,7 @@ import { ChatPreview } from './chat-preview';
 import { ChatUsage } from './chat-usage';
 import { ChatAgentSelector } from './chat-agent-selector';
 import { ChatGoalBanner } from './chat-goal-banner';
+import { ChatPendingMessages } from './chat-pending-messages';
 import {
   Conversation,
   ConversationContent,
@@ -103,6 +103,7 @@ import { cn } from '@/renderer/lib/utils';
 // import { useThread } from '@/renderer/hooks/useChatStore';
 import { nanoid } from '@/utils/nanoid';
 import { useChat } from '@/renderer/hooks/use-chat';
+import { usePendingMessages } from '@/renderer/hooks/use-pending-messages';
 import { useShallow } from 'zustand/react/shallow';
 import { useThreadStore } from '@/renderer/store/use-thread-store';
 import { eventBus } from '@/renderer/lib/event-bus';
@@ -570,8 +571,8 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
     const [requireToolApproval, setRequireToolApproval] = useState(false);
     const [suggestions, setSuggestions] = useState<string[] | undefined>();
     const [historyMessages, setHistoryMessages] = useState<UIMessage[]>([]);
-    const [queuedMessageId, setQueuedMessageId] = useState<string | null>(null);
-    const queuedMessageIdRef = useRef<string | null>(null);
+    const pendingMessages = usePendingMessages(threadId);
+    const enqueuingRef = useRef(false);
     const [fetching, setFetching] = useState(false);
     const liveMessages = threadState?.messages ?? EMPTY_MESSAGES;
     const isChatInProgress =
@@ -795,17 +796,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       [],
     );
 
-    const unlockQueuedInput = useCallback(() => {
-      queuedMessageIdRef.current = null;
-      setQueuedMessageId(null);
-    }, []);
-
-    const consumeQueuedInput = useCallback(() => {
-      chatInputRef.current?.clearInput();
-      chatInputRef.current?.attachmentsClear();
-      unlockQueuedInput();
-    }, [unlockQueuedInput]);
-
     const enqueuePendingSubmit = useCallback(
       async (
         id: string,
@@ -827,12 +817,11 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
           });
           return true;
         } catch (err) {
-          unlockQueuedInput();
           toast.error(err instanceof Error ? err.message : String(err));
           return false;
         }
       },
-      [buildPendingUIMessage, threadId, unlockQueuedInput],
+      [buildPendingUIMessage, threadId],
     );
 
     const handleSubmit = async (
@@ -856,7 +845,8 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
         toast.error('Please select a model');
         return false;
       }
-      if (queuedMessageIdRef.current) {
+      // Ignore repeated submits until the current one leaves the input.
+      if (enqueuingRef.current) {
         return false;
       }
 
@@ -864,11 +854,7 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
         Boolean(threadId) &&
         (threadState?.status === 'streaming' ||
           threadState?.status === 'submitted');
-      const queuedId = shouldQueue ? nanoid() : undefined;
-      if (queuedId) {
-        queuedMessageIdRef.current = queuedId;
-        setQueuedMessageId(queuedId);
-      }
+      enqueuingRef.current = shouldQueue;
 
       function blobToBase64(blob) {
         return new Promise((resolve, reject) => {
@@ -887,9 +873,7 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
           file.url = (await blobToBase64(blob)) as string;
         }
       } catch (err) {
-        if (queuedId) {
-          unlockQueuedInput();
-        }
+        enqueuingRef.current = false;
         toast.error(err instanceof Error ? err.message : String(err));
         return false;
       }
@@ -911,9 +895,13 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       };
       if (threadId) {
         console.log(inputMessage, body);
-        if (queuedId) {
-          await enqueuePendingSubmit(queuedId, inputMessage, body);
-          return false;
+        if (shouldQueue) {
+          try {
+            // Resolving to true clears the input for the next message.
+            return await enqueuePendingSubmit(nanoid(), inputMessage, body);
+          } finally {
+            enqueuingRef.current = false;
+          }
         }
         sendMessage(threadId, inputMessage, body);
         chatInputRef.current?.attachmentsClear();
@@ -951,7 +939,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       setSuggestions(undefined);
       setRequireToolApproval(false);
       setHistoryMessages([]);
-      unlockQueuedInput();
       exitReplay();
     };
 
@@ -1090,27 +1077,12 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
           setRetrying(undefined);
           getThread();
         });
-        const handlePendingConsumed = (event: {
-          data: { chatId: string; id: string };
-        }) => {
-          if (event.data.chatId !== threadId) return;
-          if (event.data.id !== queuedMessageIdRef.current) return;
-          consumeQueuedInput();
-        };
-        window.electron.ipcRenderer.on(
-          ChatEvent.ChatPendingMessageConsumed,
-          handlePendingConsumed,
-        );
 
         return () => {
           cancelled = true;
           unregisterThread(threadId, true);
           eventBus.off(`chat:onData:${threadId}`);
           eventBus.off(`chat:onFinish:${threadId}`);
-          window.electron.ipcRenderer.removeListener(
-            ChatEvent.ChatPendingMessageConsumed,
-            handlePendingConsumed,
-          );
         };
       } else {
         let cancelled = false;
@@ -1151,7 +1123,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
       projectId,
       appInfo?.defaultModel?.model,
       appInfo?.defaultAgent,
-      consumeQueuedInput,
     ]);
 
     const handleShowHistory = async () => {
@@ -1401,6 +1372,13 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
               onSpeedUp={replay.speedUp}
             />
           ) : null}
+          {threadId ? (
+            <ChatPendingMessages
+              key={threadId}
+              threadId={threadId}
+              messages={pendingMessages}
+            />
+          ) : null}
           <ChatInput
             onClearMessages={handleClearMessages}
             showModelSelect
@@ -1416,7 +1394,6 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
             onSubmit={handleSubmit}
             onAbort={handleAbort}
             onGoalChange={handleGoalChanged}
-            locked={Boolean(queuedMessageId)}
             status={threadState?.status}
             className="flex-1 h-full"
           ></ChatInput>
