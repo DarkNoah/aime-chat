@@ -86,6 +86,8 @@ export enum MastraChannel {
   DeleteThread = 'mastra:deleteThread',
   Chat = 'mastra:chat',
   EnqueuePendingMessage = 'mastra:enqueuePendingMessage',
+  GetPendingMessages = 'mastra:getPendingMessages',
+  UpdatePendingMessage = 'mastra:updatePendingMessage',
   RemovePendingMessage = 'mastra:removePendingMessage',
   ChatWorkflow = 'mastra:chatWorkflow',
   ChatAbort = 'mastra:chatAbort',

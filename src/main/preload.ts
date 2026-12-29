@@ -20,7 +20,13 @@ import {
   UpdateState,
   WindowModeState,
 } from '@/types/app';
-import { ChatInput, DeleteThreadOptions, ThreadState } from '@/types/chat';
+import {
+  ChatInput,
+  DeleteThreadOptions,
+  PendingChatMessage,
+  ThreadState,
+  UpdatePendingMessageInput,
+} from '@/types/chat';
 import {
   DirectoryTreeNode,
   FileInfo,
@@ -394,7 +400,15 @@ const electronHandler = {
     chat: (data: any) => ipcRenderer.send(MastraChannel.Chat, data),
     enqueuePendingMessage: (data: any) =>
       ipcRenderer.invoke(MastraChannel.EnqueuePendingMessage, data),
-    removePendingMessage: (chatId: string, id: string) =>
+    getPendingMessages: (chatId: string): Promise<PendingChatMessage[]> =>
+      ipcRenderer.invoke(MastraChannel.GetPendingMessages, chatId),
+    updatePendingMessage: (
+      chatId: string,
+      id: string,
+      input: UpdatePendingMessageInput,
+    ): Promise<boolean> =>
+      ipcRenderer.invoke(MastraChannel.UpdatePendingMessage, chatId, id, input),
+    removePendingMessage: (chatId: string, id: string): Promise<boolean> =>
       ipcRenderer.invoke(MastraChannel.RemovePendingMessage, chatId, id),
     chatWorkflow: (data: any) =>
       ipcRenderer.send(MastraChannel.ChatWorkflow, data),

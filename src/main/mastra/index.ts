@@ -58,7 +58,10 @@ import {
   DeleteThreadOptions,
   EnqueueChatMessageInput,
   EnqueueChatMessageResult,
+  PendingChatMessage,
   PendingChatMessageInput,
+  PendingChatMessagesChangedEvent,
+  UpdatePendingMessageInput,
   ChatRequestContext,
   ChatSlashCommandConfig,
   ChatTask,
@@ -158,6 +161,7 @@ import { formatAgentCompletionMessage } from './background-agent-completion';
 import { getModelsCatalog } from '../providers/models-catalog';
 import {
   ChatMessageQueue,
+  replaceMessageText,
   resolveChatMessageInjectionMode,
   type ChatMessageQueueEnqueueStatus,
   type QueuedChatMessage,
@@ -954,7 +958,6 @@ class MastraManager extends BaseManager {
       injectionMode,
       immediate: injectionMode === 'immediate',
       source: 'user',
-      notifyConsumed: true,
     };
     const { status, started } = this.addMessageToQueue(queued);
 
@@ -966,8 +969,67 @@ class MastraManager extends BaseManager {
   }
 
   @channel(MastraChannel.RemovePendingMessage)
-  public async removePendingMessage(chatId: string, id: string): Promise<void> {
+  public async removePendingMessage(
+    chatId: string,
+    id: string,
+  ): Promise<boolean> {
+    if (this.chatMessageQueue.get(chatId, id)?.source !== 'user') return false;
     this.chatMessageQueue.remove(chatId, id);
+    this.sendPendingMessagesChanged(chatId);
+    return true;
+  }
+
+  @channel(MastraChannel.GetPendingMessages)
+  public async getPendingMessages(
+    chatId: string,
+  ): Promise<PendingChatMessage[]> {
+    return this.listPendingMessages(chatId);
+  }
+
+  /** Returns false when the message has already been consumed or removed. */
+  @channel(MastraChannel.UpdatePendingMessage)
+  public async updatePendingMessage(
+    chatId: string,
+    id: string,
+    input: UpdatePendingMessageInput,
+  ): Promise<boolean> {
+    const existing = this.chatMessageQueue.get(chatId, id);
+    if (existing?.source !== 'user') return false;
+
+    const message =
+      input.text === undefined
+        ? existing.message
+        : replaceMessageText(existing.message, input.text.trim());
+    if (message.parts.length === 0) {
+      throw badRequest('message must not be empty');
+    }
+    this.chatMessageQueue.update(chatId, id, {
+      message,
+      editing: input.editing ?? existing.editing,
+    });
+    this.sendPendingMessagesChanged(chatId);
+    // The run may have ended while the message was held for editing.
+    this.startQueuedContinuationIfIdle(chatId);
+    return true;
+  }
+
+  private listPendingMessages(chatId: string): PendingChatMessage[] {
+    return this.chatMessageQueue
+      .list(chatId)
+      .filter((item) => item.source === 'user')
+      .map(({ id, message, editing }) => ({
+        id,
+        message,
+        editing: Boolean(editing),
+      }));
+  }
+
+  private sendPendingMessagesChanged(chatId: string) {
+    const data: PendingChatMessagesChangedEvent = {
+      chatId,
+      messages: this.listPendingMessages(chatId),
+    };
+    appManager.sendEvent(ChatEvent.ChatPendingMessagesChanged, { data });
   }
 
   private addMessageToQueue(
@@ -976,16 +1038,16 @@ class MastraManager extends BaseManager {
   ): { status: ChatMessageQueueEnqueueStatus; started: boolean } {
     const status = this.chatMessageQueue.enqueue(message, { updateExisting });
     const started = this.startQueuedContinuationIfIdle(message.chatId);
+    if (message.source === 'user' && !started) {
+      this.sendPendingMessagesChanged(message.chatId);
+    }
     return { status, started };
   }
 
   private notifyQueuedMessagesConsumed(messages: QueuedChatMessage[]) {
     messages.forEach((message) => {
-      if (!message.notifyConsumed) return;
-      appManager.sendEvent(ChatEvent.ChatPendingMessageConsumed, {
-        data: { chatId: message.chatId, id: message.id },
-      });
       if (message.source !== 'user') return;
+      this.sendPendingMessagesChanged(message.chatId);
       // Keep this on the chat chunk stream so the renderer can insert the
       // user message before later assistant tokens from the same run.
       appManager.sendEvent(`chat:event:${message.chatId}`, {
@@ -1003,8 +1065,9 @@ class MastraManager extends BaseManager {
   }
 
   private clearQueuedMessages(chatId: string) {
-    const messages = this.chatMessageQueue.clear(chatId);
-    this.notifyQueuedMessagesConsumed(messages);
+    // Cleared messages were never injected, so only the pending list changes.
+    this.chatMessageQueue.clear(chatId);
+    this.sendPendingMessagesChanged(chatId);
   }
 
   private getQueuedMessageTrigger(messages: QueuedChatMessage[]) {

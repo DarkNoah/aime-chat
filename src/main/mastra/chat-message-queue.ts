@@ -1,3 +1,4 @@
+import type { UIMessage } from 'ai';
 import type {
   ChatMessageInjectionMode,
   PendingChatMessageInput,
@@ -12,7 +13,8 @@ export type QueuedChatMessage = PendingChatMessageInput & {
   source: QueuedChatMessageSource;
   injectionMode: ChatMessageInjectionMode;
   trigger?: string;
-  notifyConsumed?: boolean;
+  /** Held back from consumption while the user edits it. */
+  editing?: boolean;
 };
 
 export type ChatMessageQueueEnqueueStatus = 'queued' | 'updated' | 'duplicate';
@@ -26,6 +28,24 @@ export function resolveChatMessageInjectionMode(
     return input.immediate ? 'immediate' : 'after-session';
   }
   return fallback;
+}
+
+/** Replaces all text parts with one, keeping attachments in place. */
+export function replaceMessageText(
+  message: UIMessage,
+  text: string,
+): UIMessage {
+  const textIndex = message.parts.findIndex((part) => part.type === 'text');
+  const parts: UIMessage['parts'] = message.parts.filter(
+    (part) => part.type !== 'text',
+  );
+  if (text) {
+    parts.splice(textIndex === -1 ? parts.length : textIndex, 0, {
+      type: 'text',
+      text,
+    });
+  }
+  return { ...message, parts };
 }
 
 export class ChatMessageQueue {
@@ -54,6 +74,23 @@ export class ChatMessageQueue {
     return this.queues.get(chatId)?.get(id);
   }
 
+  list(chatId: string): QueuedChatMessage[] {
+    return Array.from(this.queues.get(chatId)?.values() ?? []);
+  }
+
+  /** Updates in place; never re-adds a message that was already consumed. */
+  update(
+    chatId: string,
+    id: string,
+    patch: Partial<Pick<QueuedChatMessage, 'message' | 'editing'>>,
+  ): boolean {
+    const queue = this.queues.get(chatId);
+    const existing = queue?.get(id);
+    if (!queue || !existing) return false;
+    queue.set(id, { ...existing, ...patch });
+    return true;
+  }
+
   remove(chatId: string, id: string): QueuedChatMessage | undefined {
     const queue = this.queues.get(chatId);
     if (!queue) return undefined;
@@ -76,6 +113,8 @@ export class ChatMessageQueue {
     for (const injectionMode of injectionModes) {
       for (const [id, item] of queue) {
         if (item.injectionMode !== injectionMode) continue;
+        // An edit in progress holds this message and everything queued after it.
+        if (item.editing) return undefined;
         queue.delete(id);
         if (queue.size === 0) {
           this.queues.delete(chatId);
@@ -122,7 +161,7 @@ export class ChatMessageQueue {
   }
 
   clear(chatId: string): QueuedChatMessage[] {
-    const items = Array.from(this.queues.get(chatId)?.values() ?? []);
+    const items = this.list(chatId);
     this.queues.delete(chatId);
     this.suspendedThreads.delete(chatId);
     return items;
@@ -140,8 +179,21 @@ export class ChatMessageQueue {
     return (
       !running &&
       !this.suspendedThreads.has(chatId) &&
-      (this.queues.get(chatId)?.size ?? 0) > 0
+      this.hasConsumable(chatId)
     );
+  }
+
+  private hasConsumable(chatId: string) {
+    const queue = this.queues.get(chatId);
+    if (!queue) return false;
+
+    for (const injectionMode of ['immediate', 'after-session'] as const) {
+      const next = Array.from(queue.values()).find(
+        (item) => item.injectionMode === injectionMode,
+      );
+      if (next) return !next.editing;
+    }
+    return false;
   }
 
   size(chatId: string) {

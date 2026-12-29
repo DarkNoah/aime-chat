@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai';
 import type { ChatMessageInjectionMode } from '@/types/chat';
 import {
   ChatMessageQueue,
+  replaceMessageText,
   resolveChatMessageInjectionMode,
   type QueuedChatMessage,
   type QueuedChatMessageSource,
@@ -152,5 +153,72 @@ describe('ChatMessageQueue', () => {
     expect(queue.remove('thread-1', 'after-1')?.id).toBe('after-1');
     expect(queue.remove('thread-1', 'missing')).toBeUndefined();
     expect(queue.size('thread-1')).toBe(0);
+  });
+
+  it('holds a message and later ones while it is edited', () => {
+    const queue = new ChatMessageQueue();
+    queue.enqueue(queuedMessage('first', 'immediate'));
+    queue.enqueue(queuedMessage('second', 'immediate'));
+    queue.enqueue(queuedMessage('after-1', 'after-session'));
+
+    expect(queue.update('thread-1', 'first', { editing: true })).toBe(true);
+    expect(queue.takeNext('thread-1')).toBeUndefined();
+    expect(queue.canStart('thread-1', false)).toBe(false);
+
+    queue.update('thread-1', 'first', { editing: false });
+    expect(queue.canStart('thread-1', false)).toBe(true);
+    expect(queue.takeNext('thread-1')?.id).toBe('first');
+    expect(queue.takeNext('thread-1')?.id).toBe('second');
+  });
+
+  it('still consumes earlier messages while a later one is edited', () => {
+    const queue = new ChatMessageQueue();
+    queue.enqueue(queuedMessage('first', 'immediate'));
+    queue.enqueue(queuedMessage('second', 'immediate'));
+
+    expect(queue.update('thread-1', 'second', { editing: true })).toBe(true);
+    expect(queue.takeNext('thread-1')?.id).toBe('first');
+    expect(queue.takeNext('thread-1')).toBeUndefined();
+    expect(queue.canStart('thread-1', false)).toBe(false);
+  });
+
+  it('updates in place and never re-adds a consumed message', () => {
+    const queue = new ChatMessageQueue();
+    queue.enqueue(queuedMessage('first', 'immediate'));
+    queue.enqueue(queuedMessage('second', 'immediate'));
+    const message = replaceMessageText(
+      queue.get('thread-1', 'first')!.message,
+      'edited',
+    );
+
+    expect(queue.update('thread-1', 'first', { message })).toBe(true);
+    expect(queue.list('thread-1').map((item) => item.id)).toEqual([
+      'first',
+      'second',
+    ]);
+    expect(queue.takeNext('thread-1')?.message.parts).toEqual([
+      { type: 'text', text: 'edited' },
+    ]);
+    expect(queue.update('thread-1', 'first', { message })).toBe(false);
+    expect(queue.size('thread-1')).toBe(1);
+  });
+
+  it('keeps attachments when replacing or removing message text', () => {
+    const file = {
+      type: 'file' as const,
+      url: 'data:image/png;base64,AA==',
+      mediaType: 'image/png',
+    };
+    const message: UIMessage = {
+      id: 'first',
+      role: 'user',
+      parts: [file, { type: 'text', text: 'old' }],
+    };
+
+    expect(replaceMessageText(message, 'new').parts).toEqual([
+      file,
+      { type: 'text', text: 'new' },
+    ]);
+    expect(replaceMessageText(message, '').parts).toEqual([file]);
   });
 });
