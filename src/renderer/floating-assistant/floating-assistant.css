@@ -1,0 +1,165 @@
+[data-loading='true'] > .floating-assistant-glass {
+  visibility: hidden;
+}
+
+.floating-assistant-glass {
+  /* Keep the tint even when the compositor can't blur behind the window. */
+  background-color: color-mix(in srgb, var(--background) 76%, transparent);
+  backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid rgb(255 255 255 / 60%);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 34%),
+    0 2px 8px rgb(0 0 0 / 13%);
+}
+
+.dark .floating-assistant-glass {
+  border-color: rgb(255 255 255 / 16%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 2px 8px rgb(0 0 0 / 24%);
+}
+
+.floating-assistant-input:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 40%, transparent);
+}
+
+.floating-assistant-input[data-dragging='true'] {
+  border: 1px dashed var(--foreground);
+}
+
+.floating-assistant-input [role='textbox'],
+.floating-assistant-reply > div {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 36%, transparent)
+    transparent;
+  scrollbar-gutter: stable both-edges;
+}
+
+.floating-assistant-reply :is(ul, ol) {
+  width: fit-content;
+  max-width: 100%;
+  padding-inline-start: 1.25rem;
+  margin-inline: auto;
+}
+
+.floating-assistant-reply [data-code-block-header] {
+  padding: 0.25rem 0.5rem;
+}
+
+.floating-assistant-reply [data-code-block-container] {
+  margin-block: 0.5rem;
+}
+
+.floating-assistant-reply[data-streaming='true']
+  .floating-assistant-markdown
+  > p:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-inline-start: 3px;
+  vertical-align: -0.12em;
+  background: currentColor;
+}
+
+.floating-assistant-reply :is(pre, ul, ol, blockquote) {
+  text-align: start;
+}
+
+.floating-assistant-reply :is(h1, h2, h3, h4) {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.floating-assistant-status {
+  position: absolute;
+  pointer-events: none;
+  bottom: -1px;
+  left: -1px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+  background: var(--color-emerald-700);
+  color: white;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+}
+
+.floating-assistant-status[data-status='submitted'] {
+  background: var(--color-indigo-600);
+}
+
+.floating-assistant-status[data-status='tool'] {
+  background: var(--color-teal-700);
+}
+
+.floating-assistant-status[data-status='streaming'] {
+  background: var(--color-blue-600);
+}
+
+.floating-assistant-status[data-status='error'] {
+  background: var(--color-red-600);
+}
+
+.floating-assistant-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.floating-assistant-wave span {
+  width: 2px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 1px;
+}
+
+.floating-assistant-wave span:nth-child(2) {
+  height: 11px;
+  animation-delay: -0.6s;
+}
+
+.floating-assistant-wave span:nth-child(3) {
+  animation-delay: -0.4s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .floating-assistant-reply[data-streaming='true']
+    .floating-assistant-markdown
+    > p:last-child::after {
+    animation: assistant-caret 0.65s ease-in-out infinite alternate;
+  }
+
+  .floating-assistant-status[data-status='idle'] svg {
+    animation: assistant-ready 240ms ease-out;
+  }
+
+  .floating-assistant-wave span {
+    animation: assistant-speak 0.8s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes assistant-caret {
+  to {
+    opacity: 0.2;
+  }
+}
+
+@keyframes assistant-ready {
+  from {
+    transform: scale(0.65);
+    opacity: 0.4;
+  }
+}
+
+@keyframes assistant-speak {
+  from {
+    transform: scaleY(0.36);
+  }
+  to {
+    transform: scaleY(1.1);
+  }
+}

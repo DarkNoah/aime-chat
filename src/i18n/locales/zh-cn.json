@@ -85,8 +85,10 @@
     "window_mode": "窗口模式",
     "window_mode_normal": "正常模式",
     "window_mode_compact": "小窗模式",
+    "window_mode_floating": "悬浮助手模式",
     "window_mode_temporary_override": "当前窗口由聊天按钮临时切换，重启后将恢复为这里选择的模式。",
     "window_mode_change_failed": "窗口模式切换失败",
+    "demo_mode": "演示模式",
     "providers": "模型供应商",
     "runtime": "运行环境",
     "runtime_page": {
@@ -678,7 +680,25 @@
     "replay_progress": "回放进度",
     "replay_progress_value": "第 {{current}} 个消息片段，共 {{total}} 个",
     "enter_compact_mode": "切换到小窗模式",
-    "restore_normal_window": "恢复正常窗口"
+    "restore_normal_window": "恢复正常窗口",
+    "window_mode": "切换窗口模式"
+  },
+  "floating_assistant": {
+    "icon_label": "拖动助手，双击切换到正常模式",
+    "input_placeholder": "回车发送，Shift + 回车换行",
+    "send": "发送",
+    "stop": "停止",
+    "attach_menu": "添加附件或截图",
+    "drop_files": "松开添加文件",
+    "remove_file": "移除附件 {{name}}",
+    "status": {
+      "idle": "助手就绪",
+      "submitted": "正在思考",
+      "tool": "正在使用的工具",
+      "streaming": "正在回复",
+      "error": "发生错误"
+    },
+    "send_failed": "消息发送失败"
   },
   "tools": {
     "mcp_command": "命令",

@@ -24,6 +24,9 @@ export type WindowModeWindow = {
   setFullScreen: (fullScreen: boolean) => void;
   getMinimumSize: () => number[];
   setMinimumSize: (width: number, height: number) => void;
+  hide: () => void;
+  show: () => void;
+  isVisible: () => boolean;
 };
 
 type NormalWindowSnapshot = {
@@ -38,6 +41,7 @@ type WindowModeControllerOptions = {
   getWorkArea: (bounds: Rectangle) => Rectangle;
   persist: (mode: WindowMode) => Promise<void>;
   emit: (state: WindowModeState) => void;
+  onModeApplied?: (mode: WindowMode) => void;
 };
 
 const exitExpandedWindowStates = (window: WindowModeWindow) => {
@@ -49,8 +53,11 @@ const exitExpandedWindowStates = (window: WindowModeWindow) => {
   }
 };
 
+export const isWindowMode = (value: unknown): value is WindowMode =>
+  value === 'normal' || value === 'compact' || value === 'floating';
+
 export const normalizeWindowMode = (value: unknown): WindowMode =>
-  value === 'compact' ? 'compact' : 'normal';
+  isWindowMode(value) ? value : 'normal';
 
 export const getWindowSize = (mode: WindowMode) =>
   mode === 'compact' ? COMPACT_WINDOW_SIZE : NORMAL_WINDOW_SIZE;
@@ -73,9 +80,7 @@ export const getCenteredWindowBounds = (
 export const getCompactWindowBounds = (workArea: Rectangle): Rectangle => {
   const height = Math.min(COMPACT_WINDOW_SIZE.height, workArea.height);
   return {
-    x:
-      workArea.x +
-      Math.floor((workArea.width - COMPACT_WINDOW_MIN_WIDTH) / 2),
+    x: workArea.x + Math.floor((workArea.width - COMPACT_WINDOW_MIN_WIDTH) / 2),
     y: workArea.y + Math.floor((workArea.height - height) / 2),
     width: COMPACT_WINDOW_MIN_WIDTH,
     height,
@@ -88,6 +93,8 @@ export class WindowModeController {
     current: 'normal',
   };
 
+  private lastInteractiveMode: Exclude<WindowMode, 'floating'> = 'normal';
+
   private normalWindowSnapshot?: NormalWindowSnapshot;
 
   private readonly getWindow: WindowModeControllerOptions['getWindow'];
@@ -98,21 +105,29 @@ export class WindowModeController {
 
   private readonly emit: WindowModeControllerOptions['emit'];
 
+  private readonly onModeApplied?: WindowModeControllerOptions['onModeApplied'];
+
   constructor(options: WindowModeControllerOptions) {
     this.getWindow = options.getWindow;
     this.getWorkArea = options.getWorkArea;
     this.persist = options.persist;
     this.emit = options.emit;
+    this.onModeApplied = options.onModeApplied;
   }
 
   initialize(configuredMode: unknown) {
     const mode = normalizeWindowMode(configuredMode);
     this.state = { configured: mode, current: mode };
+    this.lastInteractiveMode = mode === 'compact' ? 'compact' : 'normal';
     this.normalWindowSnapshot = undefined;
   }
 
   getState(): WindowModeState {
     return { ...this.state };
+  }
+
+  getRestoreMode(): Exclude<WindowMode, 'floating'> {
+    return this.lastInteractiveMode;
   }
 
   getInitialWindowSize() {
@@ -125,13 +140,25 @@ export class WindowModeController {
       : undefined;
   }
 
+  async restoreFromFloating(): Promise<WindowModeState> {
+    if (this.state.current !== 'floating') {
+      return this.getState();
+    }
+
+    return this.setMode({
+      mode: this.lastInteractiveMode,
+      persist: false,
+    });
+  }
+
   async setMode(input: SetWindowModeInput): Promise<WindowModeState> {
-    if (input.mode !== 'normal' && input.mode !== 'compact') {
+    if (!isWindowMode(input.mode)) {
       throw new Error(`Unsupported window mode: ${String(input.mode)}`);
     }
 
     const previousState = this.getState();
     const previousSnapshot = this.normalWindowSnapshot;
+    const previousInteractiveMode = this.lastInteractiveMode;
     const currentChanged = input.mode !== previousState.current;
     const configuredChanged =
       input.persist && input.mode !== previousState.configured;
@@ -146,6 +173,7 @@ export class WindowModeController {
         this.state = { ...this.state, current: input.mode };
       } catch (error) {
         this.normalWindowSnapshot = previousSnapshot;
+        this.lastInteractiveMode = previousInteractiveMode;
         throw error;
       }
     }
@@ -160,6 +188,7 @@ export class WindowModeController {
             this.applyMode(previousState.current);
           } finally {
             this.normalWindowSnapshot = previousSnapshot;
+            this.lastInteractiveMode = previousInteractiveMode;
           }
         }
         this.state = previousState;
@@ -172,33 +201,57 @@ export class WindowModeController {
     return state;
   }
 
-  private applyMode(mode: WindowMode) {
-    const window = this.getWindow();
-    if (!window) {
+  private captureNormalWindowSnapshot(window: WindowModeWindow) {
+    if (this.normalWindowSnapshot || this.state.current !== 'normal') {
       return;
     }
 
-    if (mode === 'compact') {
-      if (this.state.current !== 'compact') {
-        const [minimumWidth, minimumHeight] = window.getMinimumSize();
-        this.normalWindowSnapshot = {
-          bounds: window.getNormalBounds(),
-          wasMaximized: window.isMaximized(),
-          wasFullScreen: window.isFullScreen(),
-          minimumSize: [minimumWidth, minimumHeight],
-        };
-      }
+    const [minimumWidth, minimumHeight] = window.getMinimumSize();
+    this.normalWindowSnapshot = {
+      bounds: window.getNormalBounds(),
+      wasMaximized: window.isMaximized(),
+      wasFullScreen: window.isFullScreen(),
+      minimumSize: [minimumWidth, minimumHeight],
+    };
+  }
 
+  private applyMode(mode: WindowMode) {
+    const window = this.getWindow();
+    if (!window) {
+      if (mode === 'floating' && this.state.current !== 'floating') {
+        this.lastInteractiveMode =
+          this.state.current === 'compact' ? 'compact' : 'normal';
+      }
+      this.onModeApplied?.(mode);
+      return;
+    }
+
+    if (mode === 'floating') {
+      if (this.state.current !== 'floating') {
+        this.lastInteractiveMode =
+          this.state.current === 'compact' ? 'compact' : 'normal';
+      }
+      this.captureNormalWindowSnapshot(window);
+      exitExpandedWindowStates(window);
+      window.hide();
+      this.onModeApplied?.(mode);
+      return;
+    }
+
+    if (this.state.current === 'floating') {
+      window.show();
+    }
+
+    if (mode === 'compact') {
+      this.captureNormalWindowSnapshot(window);
       exitExpandedWindowStates(window);
       const anchorBounds =
         this.normalWindowSnapshot?.bounds ?? window.getBounds();
       const minimumHeight =
-        this.normalWindowSnapshot?.minimumSize[1] ??
-        window.getMinimumSize()[1];
+        this.normalWindowSnapshot?.minimumSize[1] ?? window.getMinimumSize()[1];
       window.setMinimumSize(COMPACT_WINDOW_MIN_WIDTH, minimumHeight);
-      window.setBounds(
-        getCompactWindowBounds(this.getWorkArea(anchorBounds)),
-      );
+      window.setBounds(getCompactWindowBounds(this.getWorkArea(anchorBounds)));
+      this.onModeApplied?.(mode);
       return;
     }
 
@@ -220,5 +273,6 @@ export class WindowModeController {
     } else if (snapshot?.wasMaximized) {
       window.maximize();
     }
+    this.onModeApplied?.(mode);
   }
 }

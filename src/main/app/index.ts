@@ -19,6 +19,7 @@ import {
   screen,
   shell,
   webUtils,
+  type IpcMainEvent,
   type NativeTheme,
 } from 'electron';
 import { dbManager } from '../db';
@@ -34,6 +35,10 @@ import {
   ScreenCaptureOptions,
   ScreenCaptureResult,
   ScreenSource,
+  FloatingAssistantPart,
+  FloatingAssistantState,
+  FloatingAssistantSubmit,
+  FloatingAssistantTarget,
   SetWindowModeInput,
   WindowModeState,
 } from '@/types/app';
@@ -118,6 +123,8 @@ import { buildHealthReport } from '../api/diagnostics';
 import type { Request, Response } from 'express';
 import { getCrashDumpDirectory } from './crash-reporter';
 import { WindowModeController } from './window-mode';
+import { FloatingAssistantWindow } from './floating-assistant-window';
+import { SystemTray } from './system-tray';
 import { writeWorkspaceTextFile } from '../utils/workspace-file';
 import { getFeatureFlags, isPersonalityDisabled } from './feature-flags';
 import { normalizeThemeConfig, saveThemeConfig } from './theme-background';
@@ -133,7 +140,18 @@ import {
 // provider logo svg 内容缓存（getProviderLogo 用，避免重复读磁盘）
 const providerLogoCache = new Map<string, string | null>();
 
+const getAppName = (settings: Settings[]): string =>
+  settings.find((x) => x.id === 'appName')?.value ||
+  process.env.APP_NAME ||
+  app.getName();
+
+const getAppLanguage = (settings: Settings[]): string =>
+  settings.find((x) => x.id === 'language')?.value ||
+  app.getSystemLocale().toLowerCase() ||
+  'en-us';
+
 class AppManager extends BaseManager {
+  systemTray: SystemTray;
   repository: Repository<Providers>;
   settingsRepository: Repository<Settings>;
   translationRepository: Repository<Translations>;
@@ -156,6 +174,23 @@ class AppManager extends BaseManager {
       );
     },
   });
+
+  private floatingAssistantState: FloatingAssistantState = {
+    text: '',
+    status: 'idle',
+    loading: true,
+  };
+
+  private readonly floatingAssistantWindow = new FloatingAssistantWindow({
+    getPreloadPath: () =>
+      app.isPackaged
+        ? path.join(__dirname, 'preload.js')
+        : path.join(__dirname, '../../.erb/dll/preload.js'),
+    onRequestRestore: () => {
+      this.restoreFromFloatingAssistant().catch(() => undefined);
+    },
+  });
+
   private readonly windowModeController = new WindowModeController({
     getWindow: () => getMainWindow(),
     getWorkArea: (bounds) => screen.getDisplayMatching(bounds).workArea,
@@ -165,7 +200,18 @@ class AppManager extends BaseManager {
       ]);
     },
     emit: (state) => {
-      getMainWindow()?.webContents.send(AppChannel.WindowModeChanged, state);
+      this.broadcastWindowMode(state);
+    },
+    onModeApplied: (mode) => {
+      // The hidden main renderer still owns the live chat session.
+      getMainWindow()?.webContents.setBackgroundThrottling(mode !== 'floating');
+      if (mode === 'floating') {
+        this.floatingAssistantWindow.show(getMainWindow()?.getBounds());
+        return;
+      }
+      this.floatingAssistantWindow.hide();
+      this.floatingAssistantState = { text: '', status: 'idle', loading: true };
+      this.broadcastFloatingAssistantState();
     },
   });
 
@@ -195,6 +241,17 @@ class AppManager extends BaseManager {
     );
     this.windowModeController.initialize(
       settings.find((x) => x.id === 'windowMode')?.value,
+    );
+    this.systemTray = new SystemTray(
+      getAppName(settings),
+      getAppLanguage(settings),
+      () => {
+        this.restoreFromFloatingAssistant().catch((error) => {
+          appLog.write('error', '[tray] Could not show main window', {
+            message: String(error),
+          });
+        });
+      },
     );
     nativeTheme.themeSource =
       settings.find((x) => x.id === 'theme')?.value ?? 'system';
@@ -327,7 +384,6 @@ class AppManager extends BaseManager {
       settings.find((x) => x.id === 'modelPath')?.value ??
       getDefaultModelPath();
     const apiServer = settings.find((x) => x.id === 'apiServer')?.value;
-    const appName = settings.find((x) => x.id === 'appName')?.value || process.env.APP_NAME;
     const acp = await acpManager.getInfo();
     const savedDefaultModel = settings.find(
       (x) => x.id === 'defaultModel',
@@ -346,8 +402,6 @@ class AppManager extends BaseManager {
     const chatRetryExtraMinutes = this.getChatRetryExtraMinutes(
       settings.find((x) => x.id === 'chatRetryExtraMinutes')?.value,
     );
-    const appLocale = app.getSystemLocale().toLowerCase();
-    const language = settings.find((x) => x.id === 'language')?.value || appLocale || 'en-us';
     const theme = process.env.THEME || nativeTheme.themeSource;
     const themeConfig = applyBrandingThemeBackgrounds(
       normalizeThemeConfig(
@@ -357,7 +411,7 @@ class AppManager extends BaseManager {
     );
 
     return {
-      name: appName ?? app.getName(),
+      name: getAppName(settings),
       appPath: app.getAppPath(),
       homePath: app.getPath('home'),
       modelPath: modelPath,
@@ -379,7 +433,8 @@ class AppManager extends BaseManager {
       featureFlags: getFeatureFlags(),
       authEnabled: isAuthEnabled(),
       logo: getBrandingLogoUrl(),
-      language,
+      language: getAppLanguage(settings),
+      demoMode: settings.find((x) => x.id === 'demoMode')?.value === true,
       shouldUseDarkColors: nativeTheme.shouldUseDarkColors,
       defaultModel: defaultModel,
       defaultAgent: defaultAgent,
@@ -431,11 +486,200 @@ class AppManager extends BaseManager {
     return this.windowModeController.getState();
   }
 
+  public showFloatingAssistantWindow() {
+    if (this.windowModeController.getState().current === 'floating') {
+      this.floatingAssistantWindow.show(getMainWindow()?.getBounds());
+    }
+  }
+
+  public closeFloatingAssistantWindow() {
+    this.floatingAssistantWindow.close();
+  }
+
+  private broadcastWindowMode(state: WindowModeState) {
+    getMainWindow()?.webContents.send(AppChannel.WindowModeChanged, state);
+    this.floatingAssistantWindow.send(AppChannel.WindowModeChanged, state);
+  }
+
+  private broadcastFloatingAssistantState() {
+    this.floatingAssistantWindow.send(
+      AppChannel.FloatingAssistantStateChanged,
+      this.floatingAssistantState,
+    );
+  }
+
   @channel(AppChannel.SetWindowMode)
   public async setWindowMode(
     input: SetWindowModeInput,
   ): Promise<WindowModeState> {
     return this.windowModeController.setMode(input);
+  }
+
+  @channel(AppChannel.GetFloatingAssistantState)
+  public async getFloatingAssistantState(): Promise<FloatingAssistantState> {
+    return this.floatingAssistantState;
+  }
+
+  @channel(AppChannel.MoveFloatingAssistant, { mode: 'on' })
+  public moveFloatingAssistant(event: IpcMainEvent, x: number, y: number) {
+    if (
+      event.sender ===
+      this.floatingAssistantWindow.getBrowserWindow()?.webContents
+    ) {
+      this.floatingAssistantWindow.move(x, y);
+    }
+  }
+
+  @channel(AppChannel.PublishFloatingAssistantState)
+  public async publishFloatingAssistantState(
+    state: FloatingAssistantState,
+  ): Promise<void> {
+    if (this.windowModeController.getState().current !== 'floating') return;
+    this.floatingAssistantState = {
+      threadId: state?.threadId,
+      projectId: state?.projectId,
+      loading: state?.loading,
+      workspace: state?.workspace,
+      tools:
+        state?.status === 'streaming' && Array.isArray(state.tools)
+          ? state.tools.flatMap((tool) => {
+              if (!tool || typeof tool !== 'object') return [];
+              const name =
+                typeof tool.name === 'string' ? tool.name.trim() : '';
+              if (!name) return [];
+              const description =
+                typeof tool.description === 'string'
+                  ? tool.description.trim() || undefined
+                  : undefined;
+              return [description ? { name, description } : { name }];
+            })
+          : undefined,
+      text: typeof state?.text === 'string' ? state.text : '',
+      status:
+        state?.status === 'streaming' ||
+        state?.status === 'submitted' ||
+        state?.status === 'error'
+          ? state.status
+          : 'idle',
+    };
+    this.broadcastFloatingAssistantState();
+  }
+
+  @channel(AppChannel.RestoreFromFloatingAssistant)
+  public async restoreFromFloatingAssistant(): Promise<WindowModeState> {
+    const state = await this.windowModeController.restoreFromFloating();
+    const mainWindow = getMainWindow();
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+      }
+      mainWindow.show();
+      mainWindow.focus();
+    }
+    return state;
+  }
+
+  @channel(AppChannel.SubmitFloatingAssistantMessage)
+  public async submitFloatingAssistantMessage(
+    parts: FloatingAssistantPart[],
+    target: FloatingAssistantTarget,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (this.windowModeController.getState().current !== 'floating') {
+      return { ok: false, error: 'Floating assistant is inactive' };
+    }
+    const current = this.floatingAssistantState;
+    if (
+      !target ||
+      current.loading ||
+      current.threadId !== target.threadId ||
+      current.projectId !== target.projectId
+    ) {
+      return { ok: false, error: 'Chat changed. Please retry.' };
+    }
+    if (
+      !Array.isArray(parts) ||
+      parts.some((part) =>
+        part?.type === 'text'
+          ? typeof part.text !== 'string'
+          : part?.type !== 'file' ||
+            typeof part.url !== 'string' ||
+            !part.url ||
+            typeof part.mediaType !== 'string',
+      )
+    ) {
+      return { ok: false, error: 'Invalid message' };
+    }
+    if (!parts.some((part) => part.type === 'file' || part.text.trim())) {
+      return { ok: false, error: 'empty' };
+    }
+
+    const mainWindow = getMainWindow();
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, error: 'Main window is unavailable' };
+    }
+
+    const requestId = nanoid();
+    return new Promise((resolve) => {
+      let timeout: ReturnType<typeof setTimeout>;
+      const handleResult = (
+        event: IpcMainEvent,
+        result: { requestId?: string; ok?: boolean; error?: string },
+      ) => {
+        if (
+          result?.requestId !== requestId ||
+          event.sender !== mainWindow.webContents
+        ) {
+          return;
+        }
+        clearTimeout(timeout);
+        ipcMain.removeListener(
+          AppChannel.FloatingAssistantSubmitResult,
+          handleResult,
+        );
+        resolve({
+          ok: Boolean(result.ok),
+          error: result.error,
+        });
+      };
+
+      timeout = setTimeout(() => {
+        ipcMain.removeListener(
+          AppChannel.FloatingAssistantSubmitResult,
+          handleResult,
+        );
+        resolve({ ok: false, error: 'Timed out sending the message' });
+      }, 8000);
+      ipcMain.on(AppChannel.FloatingAssistantSubmitResult, handleResult);
+      mainWindow.webContents.send(AppChannel.FloatingAssistantSubmit, {
+        requestId,
+        target,
+        parts,
+      } satisfies FloatingAssistantSubmit);
+    });
+  }
+
+  @channel(AppChannel.StopFloatingAssistant)
+  public async stopFloatingAssistant(
+    target: FloatingAssistantTarget,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (this.windowModeController.getState().current !== 'floating') {
+      return { ok: false, error: 'Floating assistant is inactive' };
+    }
+    const current = this.floatingAssistantState;
+    if (
+      !target?.threadId ||
+      current.loading ||
+      current.threadId !== target.threadId ||
+      current.projectId !== target.projectId
+    ) {
+      return { ok: false, error: 'Chat changed. Please retry.' };
+    }
+    const mainWindow = getMainWindow();
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, error: 'Main window is unavailable' };
+    }
+    mainWindow.webContents.send(AppChannel.FloatingAssistantStop, target);
+    return { ok: true };
   }
 
   private ensurePreventSleepStarted() {
@@ -1091,6 +1335,7 @@ class AppManager extends BaseManager {
   public async setLanguage(language: string): Promise<void> {
     const data = new Settings('language', language);
     await this.settingsRepository.upsert(data, ['id']);
+    this.systemTray.setLanguage(language);
   }
 
   @channel(AppChannel.ShowOpenDialog)
@@ -1433,29 +1678,35 @@ class AppManager extends BaseManager {
     const tmpPath = path.join(os.tmpdir(), `aime-screenshot-${Date.now()}.png`);
 
     try {
-      // 隐藏主窗口以避免截图时显示
-      const mainWindow = this.getMainWindow();
+      // 隐藏当前窗口以避免截图时显示
+      const targetWindow =
+        this.windowModeController.getState().current === 'floating'
+          ? this.floatingAssistantWindow.getBrowserWindow()
+          : this.getMainWindow();
       if (mode !== 'window') {
-        mainWindow?.hide();
+        targetWindow?.hide();
         // 等待窗口隐藏动画完成
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
 
       if (platform() === 'darwin') {
         // macOS: 使用原生 screencapture 命令
-        return await this.captureScreenMacOS(mode, tmpPath, mainWindow);
+        return await this.captureScreenMacOS(mode, tmpPath, targetWindow);
       } else {
         // Windows/Linux: 使用 desktopCapturer API
         return await this.captureScreenDesktopCapturer(
           mode,
           tmpPath,
           sourceId,
-          mainWindow,
+          targetWindow,
         );
       }
     } catch (error) {
-      const mainWindow = this.getMainWindow();
-      mainWindow?.show();
+      const targetWindow =
+        this.windowModeController.getState().current === 'floating'
+          ? this.floatingAssistantWindow.getBrowserWindow()
+          : this.getMainWindow();
+      targetWindow?.show();
       return {
         success: false,
         error: error instanceof Error ? error.message : String(error),

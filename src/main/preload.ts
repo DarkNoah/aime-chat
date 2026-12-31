@@ -12,6 +12,9 @@ import {
   AppProxy,
   RuntimeInfo,
   RuntimeDirectoryInfo,
+  FloatingAssistantPart,
+  FloatingAssistantState,
+  FloatingAssistantTarget,
   SaveSettingsInput,
   ScreenCaptureOptions,
   ScreenCaptureResult,
@@ -266,6 +269,34 @@ const electronHandler = {
       ipcRenderer.invoke(AppChannel.SaveSettings, settings),
     setWindowMode: (input: SetWindowModeInput): Promise<WindowModeState> =>
       ipcRenderer.invoke(AppChannel.SetWindowMode, input),
+    getFloatingAssistantState: (): Promise<FloatingAssistantState> =>
+      ipcRenderer.invoke(AppChannel.GetFloatingAssistantState),
+    publishFloatingAssistantState: (
+      state: FloatingAssistantState,
+    ): Promise<void> =>
+      ipcRenderer.invoke(AppChannel.PublishFloatingAssistantState, state),
+    restoreFromFloatingAssistant: (): Promise<WindowModeState> =>
+      ipcRenderer.invoke(AppChannel.RestoreFromFloatingAssistant),
+    moveFloatingAssistant: (x: number, y: number) =>
+      ipcRenderer.send(AppChannel.MoveFloatingAssistant, x, y),
+    submitFloatingAssistantMessage: (
+      parts: FloatingAssistantPart[],
+      target: FloatingAssistantTarget,
+    ): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke(
+        AppChannel.SubmitFloatingAssistantMessage,
+        parts,
+        target,
+      ),
+    replyFloatingAssistantSubmit: (result: {
+      requestId: string;
+      ok: boolean;
+      error?: string;
+    }) => ipcRenderer.send(AppChannel.FloatingAssistantSubmitResult, result),
+    stopFloatingAssistant: (
+      target: FloatingAssistantTarget,
+    ): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke(AppChannel.StopFloatingAssistant, target),
     getAssistantSoulLibrary: (): Promise<AssistantSoulLibrary> =>
       ipcRenderer.invoke(AppChannel.GetAssistantSoulLibrary),
     saveAssistantSoul: (

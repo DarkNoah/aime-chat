@@ -1,6 +1,7 @@
+import type { FileUIPart } from 'ai';
 import { AssistantSoulSettings } from './assistant-soul';
 
-export type WindowMode = 'normal' | 'compact';
+export type WindowMode = 'normal' | 'compact' | 'floating';
 
 export type WindowModeState = {
   configured: WindowMode;
@@ -10,6 +11,41 @@ export type WindowModeState = {
 export type SetWindowModeInput = {
   mode: WindowMode;
   persist: boolean;
+};
+
+export type FloatingAssistantStatus =
+  | 'idle'
+  | 'submitted'
+  | 'streaming'
+  | 'error';
+
+export type FloatingAssistantFile = FileUIPart & { path?: string };
+export type FloatingAssistantPart =
+  | { type: 'text'; text: string }
+  | FloatingAssistantFile;
+
+export type FloatingAssistantTarget = {
+  threadId?: string;
+  projectId?: string;
+};
+
+export type FloatingAssistantSubmit = {
+  requestId: string;
+  target: FloatingAssistantTarget;
+  parts: FloatingAssistantPart[];
+};
+
+export type FloatingAssistantTool = {
+  name: string;
+  description?: string;
+};
+
+export type FloatingAssistantState = FloatingAssistantTarget & {
+  loading?: boolean;
+  workspace?: string;
+  tools?: FloatingAssistantTool[];
+  text: string;
+  status: FloatingAssistantStatus;
 };
 
 export type PreventSleepInterval =
@@ -87,6 +123,7 @@ export class AppInfo {
   logo?: string;
   shouldUseDarkColors: boolean;
   language: string;
+  demoMode: boolean;
   defaultModel: {
     model: string;
     fastModel: string;

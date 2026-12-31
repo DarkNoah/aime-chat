@@ -110,6 +110,7 @@ import { eventBus } from '@/renderer/lib/event-bus';
 import { Button } from '../ui/button';
 import { ChatEmpty, TemplateItem } from './chat-empty';
 import { WindowModeToggle } from './window-mode-toggle';
+import { FloatingAssistantBridge } from '../floating-assistant-bridge';
 import {
   escapeChatFileSelectionMarkup,
   parseChatFileSelectionSegments,
@@ -568,6 +569,14 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
     const [agent, setAgent] = useState<Agent | undefined>();
     const [modelId, setModelId] = useState<string | undefined>();
     const [agentId, setAgentId] = useState<string | undefined>();
+    const getFloatingSubmitOptions = useCallback(
+      () => ({
+        ...chatInputRef.current?.getSubmitOptions(),
+        agentId,
+        runId,
+      }),
+      [agentId, runId],
+    );
     const [requireToolApproval, setRequireToolApproval] = useState(false);
     const [suggestions, setSuggestions] = useState<string[] | undefined>();
     const [historyMessages, setHistoryMessages] = useState<UIMessage[]>([]);
@@ -1403,6 +1412,12 @@ export const ChatPanel = React.forwardRef<ChatPanelRef, ChatPanelProps>(
 
     return (
       <MarkdownLinkContext.Provider value={markdownLinkContext}>
+        <FloatingAssistantBridge
+          threadId={threadId}
+          projectId={projectId}
+          loading={fetching}
+          getSubmitOptions={getFloatingSubmitOptions}
+        />
         {content}
       </MarkdownLinkContext.Provider>
     );

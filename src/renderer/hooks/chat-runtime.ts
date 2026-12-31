@@ -9,6 +9,17 @@ import {
   type InjectedUserMessageSplit,
 } from './apply-injected-user-messages';
 
+export type ChatInputMessage = PromptInputMessage | Pick<UIMessage, 'parts'>;
+
+function toSdkMessage(message?: ChatInputMessage) {
+  if (!message) return undefined;
+  if ('parts' in message) return message;
+  return {
+    text: message.text || 'Sent with attachments',
+    files: message.files,
+  };
+}
+
 type Session = { chat: Chat<UIMessage>; syncFromSdk: boolean; key: number };
 type ThreadRuntime = {
   initialization?: Promise<ThreadState>;
@@ -291,7 +302,7 @@ export class ChatRuntime {
 
   sendMessage = async (
     threadId: string,
-    message: PromptInputMessage | undefined,
+    message: ChatInputMessage | undefined,
     options?: ChatSubmitOptions,
   ) => {
     const runtime = this.runtime(threadId);
@@ -319,15 +330,11 @@ export class ChatRuntime {
       .getState()
       .updateThreadState(threadId, { status: 'submitted', error: undefined });
     try {
-      await chat.sendMessage(
-        message
-          ? {
-              text: message.text || 'Sent with attachments',
-              files: message.files,
-            }
-          : undefined,
-        { body: options, headers: {}, metadata: {} },
-      );
+      await chat.sendMessage(toSdkMessage(message), {
+        body: options,
+        headers: {},
+        metadata: {},
+      });
     } finally {
       this.syncSession(threadId, chat);
     }

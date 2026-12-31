@@ -89,8 +89,10 @@
     "window_mode": "Window mode",
     "window_mode_normal": "Normal mode",
     "window_mode_compact": "Compact mode",
+    "window_mode_floating": "Floating assistant mode",
     "window_mode_temporary_override": "The current window mode was changed temporarily from chat. Restarting will restore the mode selected here.",
     "window_mode_change_failed": "Failed to change window mode",
+    "demo_mode": "Demo mode",
     "providers": "Model Provider",
     "runtime": "Runtime",
     "runtime_page": {
@@ -674,7 +676,25 @@
     "replay_progress": "Replay progress",
     "replay_progress_value": "Part {{current}} of {{total}}",
     "enter_compact_mode": "Switch to compact mode",
-    "restore_normal_window": "Restore normal window"
+    "restore_normal_window": "Restore normal window",
+    "window_mode": "Switch window mode"
+  },
+  "floating_assistant": {
+    "icon_label": "Drag the assistant or double-click for normal mode",
+    "input_placeholder": "Enter to send, Shift + Enter for a new line",
+    "send": "Send",
+    "stop": "Stop",
+    "attach_menu": "Add attachments or screenshot",
+    "drop_files": "Drop to attach files",
+    "remove_file": "Remove attachment {{name}}",
+    "status": {
+      "idle": "Assistant ready",
+      "submitted": "Thinking",
+      "tool": "Active tools",
+      "streaming": "Replying",
+      "error": "Something went wrong"
+    },
+    "send_failed": "Failed to send the message"
   },
   "tools": {
     "mcp_command": "Command",

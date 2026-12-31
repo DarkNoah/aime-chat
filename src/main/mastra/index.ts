@@ -2414,7 +2414,11 @@ Do not call update_goal unless the goal is complete or the strict blocked audit 
       if (cache.textDelta && Object.keys(cache.textDelta).length > 0) {
         for (const id of Object.keys(cache.textDelta)) {
           const textDeltas = cache.textDelta[id];
-          if (textDeltas.length > 10 || value.type != 'text-delta') {
+          if (
+            value.type !== 'text-delta' ||
+            textDeltas.length > 10 ||
+            appManager.getWindowModeState().current === 'floating'
+          ) {
             if (textDeltas.length > 0) {
               appManager.sendEvent(`chat:event:${chatId}`, {
                 type: ChatEvent.ChatChunk,

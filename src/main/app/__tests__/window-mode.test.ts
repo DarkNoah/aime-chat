@@ -39,6 +39,9 @@ function createWindow(options?: { maximized?: boolean; fullScreen?: boolean }) {
     setMinimumSize: jest.fn((width: number, height: number) => {
       minimumSize = [width, height];
     }),
+    hide: jest.fn(),
+    show: jest.fn(),
+    isVisible: jest.fn(() => true),
   };
 }
 
@@ -47,6 +50,7 @@ describe('window mode', () => {
     expect(normalizeWindowMode(undefined)).toBe('normal');
     expect(normalizeWindowMode('invalid')).toBe('normal');
     expect(normalizeWindowMode('compact')).toBe('compact');
+    expect(normalizeWindowMode('floating')).toBe('floating');
   });
 
   it('centers and clips a window to the display work area', () => {
@@ -91,9 +95,7 @@ describe('window mode', () => {
       current: 'compact',
     });
     expect(controller.getInitialWindowSize()).toEqual(COMPACT_WINDOW_SIZE);
-    expect(controller.getInitialMinimumWidth()).toBe(
-      COMPACT_WINDOW_MIN_WIDTH,
-    );
+    expect(controller.getInitialMinimumWidth()).toBe(COMPACT_WINDOW_MIN_WIDTH);
   });
 
   it('keeps configured mode unchanged for a temporary switch', async () => {
@@ -198,5 +200,61 @@ describe('window mode', () => {
 
     expect(window.setFullScreen).toHaveBeenNthCalledWith(1, false);
     expect(window.setFullScreen).toHaveBeenNthCalledWith(2, true);
+  });
+
+  it('hides the main window in floating mode and restores the previous compact window', async () => {
+    const window = createWindow({ maximized: false });
+    const onModeApplied = jest.fn();
+    const controller = new WindowModeController({
+      getWindow: () => window,
+      getWorkArea: () => ({ x: 0, y: 0, width: 1200, height: 900 }),
+      persist: jest.fn(),
+      emit: jest.fn(),
+      onModeApplied,
+    });
+    controller.initialize('normal');
+
+    await controller.setMode({ mode: 'compact', persist: false });
+    await controller.setMode({ mode: 'floating', persist: false });
+
+    expect(controller.getState()).toEqual({
+      configured: 'normal',
+      current: 'floating',
+    });
+    expect(controller.getRestoreMode()).toBe('compact');
+    expect(window.hide).toHaveBeenCalledTimes(1);
+    expect(onModeApplied).toHaveBeenLastCalledWith('floating');
+
+    await controller.restoreFromFloating();
+
+    expect(controller.getState()).toEqual({
+      configured: 'normal',
+      current: 'compact',
+    });
+    expect(window.show).toHaveBeenCalled();
+    expect(window.setBounds).toHaveBeenLastCalledWith({
+      x: 320,
+      y: 90,
+      ...COMPACT_WINDOW_SIZE,
+    });
+    expect(onModeApplied).toHaveBeenLastCalledWith('compact');
+  });
+
+  it('uses the normal window size when starting in floating mode', () => {
+    const controller = new WindowModeController({
+      getWindow: () => null,
+      getWorkArea: () => ({ x: 0, y: 0, width: 1200, height: 900 }),
+      persist: jest.fn(),
+      emit: jest.fn(),
+    });
+
+    controller.initialize('floating');
+
+    expect(controller.getState()).toEqual({
+      configured: 'floating',
+      current: 'floating',
+    });
+    expect(controller.getInitialWindowSize()).toEqual(NORMAL_WINDOW_SIZE);
+    expect(controller.getRestoreMode()).toBe('normal');
   });
 });

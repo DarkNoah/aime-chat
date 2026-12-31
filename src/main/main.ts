@@ -10,7 +10,15 @@ import { threadBrowserManager } from './browser/manager';
  * `./src/main.js` using webpack. This gives us some performance wins.
  */
 import path from 'path';
-import { app, BrowserWindow, shell, ipcMain, dialog, session } from 'electron';
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  shell,
+  ipcMain,
+  dialog,
+  session,
+} from 'electron';
 import log from 'electron-log';
 import MenuBuilder from './menu';
 import { resolveHtmlPath } from './util';
@@ -341,6 +349,11 @@ const focusMainWindow = () => {
     return;
   }
 
+  if (appManager.getWindowModeState().current === 'floating') {
+    appManager.showFloatingAssistantWindow();
+    return;
+  }
+
   if (mainWindow.isMinimized()) {
     mainWindow.restore();
   }
@@ -384,6 +397,7 @@ const createWindow = async () => {
     // titleBarStyle: 'hidden',
 
     webPreferences: {
+      backgroundThrottling: initialWindowMode !== 'floating',
       webSecurity: false,
       nodeIntegration: false,
       spellcheck: false,
@@ -400,6 +414,7 @@ const createWindow = async () => {
   }
 
   threadBrowserManager.setWindow(mainWindow);
+  appManager.systemTray.attach(mainWindow);
   mainWindow.loadURL(resolveHtmlPath('index.html'));
 
   mainWindow.on('ready-to-show', () => {
@@ -408,6 +423,8 @@ const createWindow = async () => {
     }
     if (process.env.START_MINIMIZED) {
       mainWindow.minimize();
+    } else if (initialWindowMode === 'floating') {
+      appManager.showFloatingAssistantWindow();
     } else {
       mainWindow.show();
     }
@@ -420,6 +437,7 @@ const createWindow = async () => {
 
   mainWindow.on('closed', () => {
     threadBrowserManager.setWindow(undefined);
+    appManager.closeFloatingAssistantWindow();
     mainWindow = null;
     // Managed background browser views keep a hidden BaseWindow alive.
     if (process.platform !== 'darwin') app.quit();
@@ -450,6 +468,13 @@ if (!gotSingleInstanceLock) {
     '--max-old-space-size=8192'
   )
 
+  const prepareWindowsForQuit = () => {
+    appManager.systemTray?.destroy();
+    appManager.closeFloatingAssistantWindow();
+  };
+
+  // Native updates can close the windows before app emits before-quit.
+  autoUpdater?.on('before-quit-for-update', prepareWindowsForQuit);
   app.on('before-quit', (event) => {
     if (areMcpClientsDisconnected) {
       return;
@@ -461,6 +486,7 @@ if (!gotSingleInstanceLock) {
     }
 
     isDisconnectingMcpClients = true;
+    prepareWindowsForQuit();
     void Promise.allSettled([
       threadBrowserManager.dispose(),
       toolsManager.disconnectMcpClients(),

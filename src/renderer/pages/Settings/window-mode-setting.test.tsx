@@ -36,7 +36,7 @@ jest.mock('../../components/ui/select', () => ({
   ),
   SelectContent: ({ children }) => <>{children}</>,
   SelectGroup: ({ children }) => <>{children}</>,
-  SelectItem: ({ children }) => <>{children}</>,
+  SelectItem: ({ children, value }) => <div data-value={value}>{children}</div>,
   SelectTrigger: ({ children }) => <>{children}</>,
   SelectValue: () => null,
 }));
@@ -54,6 +54,9 @@ describe('WindowModeSetting', () => {
 
     expect(
       screen.getByText('settings.window_mode_temporary_override'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('settings.window_mode_floating'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('window-mode-select'));
 

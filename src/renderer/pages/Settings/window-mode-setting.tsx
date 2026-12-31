@@ -53,6 +53,9 @@ export function WindowModeSetting() {
             <SelectItem value="compact">
               {t('settings.window_mode_compact')}
             </SelectItem>
+            <SelectItem value="floating">
+              {t('settings.window_mode_floating')}
+            </SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>

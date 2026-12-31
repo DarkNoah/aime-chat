@@ -66,6 +66,11 @@ export default function General() {
       .catch(() => { });
   }, []);
 
+  const onChangeDemoMode = async (enabled: boolean) => {
+    await window.electron.app.saveSettings({ id: 'demoMode', value: enabled });
+    await getAppInfo();
+  };
+
   const onChangeProxy = async (data: AppProxy) => {
     setProxy(data);
     await window.electron.app.setProxy(data);
@@ -150,6 +155,14 @@ export default function General() {
           </div>
         </Field>
         <WindowModeSetting />
+        <Field orientation="horizontal" className="max-w-[200px]">
+          <FieldLabel htmlFor="demo-mode">{t('settings.demo_mode')}</FieldLabel>
+          <Switch
+            id="demo-mode"
+            checked={appInfo?.demoMode ?? false}
+            onCheckedChange={onChangeDemoMode}
+          />
+        </Field>
         <Field>
           <FieldLabel>{t('settings.default_agent')}</FieldLabel>
           <div className="w-full">

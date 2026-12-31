@@ -6,6 +6,7 @@ import {
   Route,
   Navigate,
   useLocation,
+  useMatch,
   Link,
 } from 'react-router-dom';
 import icon from '../../assets/icon.svg';
@@ -75,6 +76,7 @@ import EvalsPage from './pages/Evals';
 import ProfilePage from './pages/Profile';
 import { AuthProvider } from './hooks/use-auth';
 import { LoginDialog } from './components/auth/login-dialog';
+import { FloatingAssistantBridge } from './components/floating-assistant-bridge';
 
 function Hello() {
   const { setTitle } = useHeader();
@@ -167,6 +169,8 @@ export function SiteHeader() {
 function MainLayout(props: { children: ReactNode }) {
   const { children } = props;
   const { appInfo } = useGlobal();
+  const chatPage = useMatch('/chat/*');
+  const projectPage = useMatch('/projects/:id');
   const isCompactWindow = appInfo?.windowMode?.current === 'compact';
 
   useEffect(() => {
@@ -200,6 +204,7 @@ function MainLayout(props: { children: ReactNode }) {
           </SidebarInset>
         </HeaderProvider>
         <LoginDialog />
+        {!chatPage && !projectPage && <FloatingAssistantBridge />}
         <Toaster />
         <BashStatusBar />
         <BashOutputPanel />

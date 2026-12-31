@@ -84,7 +84,11 @@ import {
   ModelSelectorLogo,
   ModelSelectorName,
 } from '../ai-elements/model-selector';
-import { ChatSlashCommandConfig, GoalConfig } from '@/types/chat';
+import {
+  ChatSlashCommandConfig,
+  type ChatSubmitOptions,
+  GoalConfig,
+} from '@/types/chat';
 import { ChatGoal } from './chat-goal';
 import { getChatInputSubmitState } from './chat-input-submit-state';
 import { ToolEvent, ToolType } from '@/types/tool';
@@ -147,6 +151,7 @@ export type ChatInputProps = Omit<PromptInputProps, 'onSubmit'> & {
 };
 
 export interface ChatInputRef {
+  getSubmitOptions: () => ChatSubmitOptions;
   attachmentsClear: () => void;
   clearInput: () => void;
   setInput: (input: string) => void;
@@ -231,7 +236,15 @@ function ChatInputInner(props: ChatInputInnerProps) {
     }
   }, [requireToolApprovalProp]);
 
+  const getSubmitOptions = () => ({
+    model,
+    webSearch,
+    think,
+    requireToolApproval,
+  });
+
   useImperativeHandle(innerRef, () => ({
+    getSubmitOptions,
     attachmentsClear: () => {
       attachmentRef.current?.clear();
     },
@@ -339,12 +352,7 @@ function ChatInputInner(props: ChatInputInnerProps) {
               status === 'submitted' ||
               !status
             ) {
-              return onSubmit?.(e, {
-                model,
-                webSearch,
-                think,
-                requireToolApproval,
-              });
+              return onSubmit?.(e, getSubmitOptions());
             }
 
             return false;

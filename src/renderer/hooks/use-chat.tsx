@@ -16,11 +16,10 @@ import {
   ChatSubmitOptions,
   ThreadState,
 } from '@/types/chat';
-import type { PromptInputMessage } from '../components/ai-elements/prompt-input';
 import { useThreadStore } from '../store/use-thread-store';
 import { eventBus } from '../lib/event-bus';
 import { useGlobal } from './use-global';
-import { ChatRuntime } from './chat-runtime';
+import { ChatRuntime, type ChatInputMessage } from './chat-runtime';
 
 function ChatSession({
   chat,
@@ -51,7 +50,7 @@ export type ChatState = {
   sendEvent?: (threadId: string, event: string, data: any) => void;
   sendMessage: (
     threadId: string,
-    message: PromptInputMessage | undefined,
+    message: ChatInputMessage | undefined,
     options?: ChatSubmitOptions,
   ) => void;
   stop: (threadId: string) => void;

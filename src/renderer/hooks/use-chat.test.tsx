@@ -109,6 +109,32 @@ it('hydrates SDK messages at mount without ever clearing the stored history', as
   unsubscribe();
 });
 
+it('keeps inline files between text parts through the SDK transport', async () => {
+  render(
+    <ChatProvider>
+      <Consumer />
+    </ChatProvider>,
+  );
+  const parts: UIMessage['parts'] = [
+    { type: 'text', text: 'Read ' },
+    {
+      type: 'file',
+      filename: 'a.md',
+      mediaType: 'text/markdown',
+      url: 'file:///tmp/a.md',
+    },
+    { type: 'text', text: ' carefully.' },
+  ];
+  await act(async () => {
+    await api.ensureThread('thread-1');
+  });
+  await act(async () => {
+    api.sendMessage('thread-1', { parts });
+  });
+  await waitFor(() => expect(transportSend).toHaveBeenCalledTimes(1));
+  expect(transportSend.mock.calls[0][0].messages.at(-1).parts).toEqual(parts);
+});
+
 it('preserves background running state across React mounting and message events', async () => {
   render(
     <ChatProvider>

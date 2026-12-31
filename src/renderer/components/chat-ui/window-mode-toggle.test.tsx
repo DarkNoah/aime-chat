@@ -4,7 +4,7 @@ import React from 'react';
 import { WindowModeToggle } from './window-mode-toggle';
 
 const setWindowMode = jest.fn();
-let currentMode: 'normal' | 'compact' = 'normal';
+let currentMode: 'normal' | 'compact' | 'floating' = 'normal';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -33,11 +33,17 @@ describe('WindowModeToggle', () => {
     });
   });
 
-  it('temporarily switches from normal to compact mode', async () => {
+  it('temporarily switches from the chat window mode menu', async () => {
     render(<WindowModeToggle />);
 
+    fireEvent.keyDown(
+      screen.getByRole('button', { name: 'chat.window_mode' }),
+      { key: 'ArrowDown' },
+    );
     fireEvent.click(
-      screen.getByRole('button', { name: 'chat.enter_compact_mode' }),
+      screen.getByRole('menuitemradio', {
+        name: 'settings.window_mode_compact',
+      }),
     );
 
     await waitFor(() => {
@@ -45,16 +51,21 @@ describe('WindowModeToggle', () => {
     });
   });
 
-  it('temporarily switches from compact to normal mode', async () => {
-    currentMode = 'compact';
+  it('can switch to floating assistant mode from the chat thread', async () => {
     render(<WindowModeToggle />);
 
+    fireEvent.keyDown(
+      screen.getByRole('button', { name: 'chat.window_mode' }),
+      { key: 'ArrowDown' },
+    );
     fireEvent.click(
-      screen.getByRole('button', { name: 'chat.restore_normal_window' }),
+      screen.getByRole('menuitemradio', {
+        name: 'settings.window_mode_floating',
+      }),
     );
 
     await waitFor(() => {
-      expect(setWindowMode).toHaveBeenCalledWith('normal', false);
+      expect(setWindowMode).toHaveBeenCalledWith('floating', false);
     });
   });
 });
