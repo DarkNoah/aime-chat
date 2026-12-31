@@ -48,6 +48,7 @@ import {
 import { platform } from 'os';
 import { setGlobalDispatcher } from 'undici';
 import { isUrl } from '@/utils/is';
+import { isAuthEnabled } from '../auth/config';
 import { reloadModelsCatalog } from '../providers/models-catalog';
 import fs from 'fs';
 import {
@@ -376,6 +377,7 @@ class AppManager extends BaseManager {
       themeConfig,
       themeBackgroundLocks: getThemeBackgroundLocks(),
       featureFlags: getFeatureFlags(),
+      authEnabled: isAuthEnabled(),
       logo: getBrandingLogoUrl(),
       language,
       shouldUseDarkColors: nativeTheme.shouldUseDarkColors,

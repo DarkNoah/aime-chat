@@ -72,6 +72,9 @@ import CronsPage from './pages/crons';
 import { GlobalMcpBundleImport } from './components/mcp-bundle-import';
 import { ThemeConfigApplier } from './components/theme-config-applier';
 import EvalsPage from './pages/Evals';
+import ProfilePage from './pages/Profile';
+import { AuthProvider } from './hooks/use-auth';
+import { LoginDialog } from './components/auth/login-dialog';
 
 function Hello() {
   const { setTitle } = useHeader();
@@ -196,6 +199,7 @@ function MainLayout(props: { children: ReactNode }) {
             </div>
           </SidebarInset>
         </HeaderProvider>
+        <LoginDialog />
         <Toaster />
         <BashStatusBar />
         <BashOutputPanel />
@@ -238,8 +242,10 @@ function LayoutPage(props: { children: ReactNode }) {
       >
         <ThemeConfigApplier />
         <I18nProvider>
-          <GlobalMcpBundleImport />
-          <SetupRedirect>{children}</SetupRedirect>
+          <AuthProvider>
+            <GlobalMcpBundleImport />
+            <SetupRedirect>{children}</SetupRedirect>
+          </AuthProvider>
         </I18nProvider>
       </ThemeProvider>
     </GlobalProvider>
@@ -272,6 +278,7 @@ function AppRoutes() {
         <Route path="/market" element={<MarketPage />} />
         <Route path="/crons" element={<CronsPage />} />
         <Route path="/evals/*" element={<EvalsPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
       </Routes>
     </MainLayout>
   );

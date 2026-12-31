@@ -15,6 +15,7 @@ export enum ProviderChannel {
   Update = 'providers:update',
   Delete = 'providers:delete',
   UpdateModels = 'providers:updateModels',
+  Changed = 'providers:changed',
 }
 
 export enum AppChannel {
@@ -238,6 +239,15 @@ export enum RequestLogChannel {
 export const CULTIVATION_CRON_ID = 'builtin_cultivation_daily';
 export const BUILTIN_CRON_IDS = new Set<string>([CULTIVATION_CRON_ID]);
 export const isBuiltinCronId = (id: string) => BUILTIN_CRON_IDS.has(id);
+
+export enum AuthChannel {
+  GetState = 'auth:getState',
+  GetSession = 'auth:getSession',
+  SignIn = 'auth:signIn',
+  SignOut = 'auth:signOut',
+  UpdateProfile = 'auth:updateProfile',
+  Changed = 'auth:changed',
+}
 
 export enum ChannelChannel {
   GetList = 'channel:getList',

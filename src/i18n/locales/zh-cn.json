@@ -477,6 +477,31 @@
     "empty_projects": "还没有项目",
     "empty_project_chats": "还没有项目聊天"
   },
+  "auth": {
+    "sign_in": "登录",
+    "sign_out": "登出",
+    "signing_in": "登录中…",
+    "signing_out": "登出中…",
+    "sign_in_title": "登录 {{name}}",
+    "sign_in_description": "使用账号和密码登录。",
+    "account": "账号",
+    "account_placeholder": "邮箱或用户名",
+    "password": "密码",
+    "password_placeholder": "请输入密码",
+    "cancel": "取消",
+    "required": "请输入账号和密码",
+    "sign_in_failed": "登录失败，请检查账号和密码",
+    "profile": "个人资料",
+    "profile_signed_out": "登录后可以查看和更新个人资料。",
+    "name": "名称",
+    "email": "邮箱",
+    "username": "用户名",
+    "name_required": "名称不能为空",
+    "save_profile": "保存资料",
+    "saving": "保存中…",
+    "profile_saved": "资料已保存",
+    "update_failed": "保存资料失败"
+  },
   "personality": {
     "presets": {
       "pragmatic_engineer": {

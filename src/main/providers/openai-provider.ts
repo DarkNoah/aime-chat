@@ -188,6 +188,7 @@ export class OpenAIProvider extends BaseProvider {
     this.openaiClient = new OpenAI({
       baseURL: this.provider.apiBase || this.defaultApiBase,
       apiKey: this.provider.apiKey,
+      defaultHeaders: this.provider.config?.headers,
       fetch: fetch as any,
       fetchOptions: {
         dispatcher: agent,
@@ -208,6 +209,7 @@ export class OpenAIProvider extends BaseProvider {
       id: "openai/" + modelId,
       apiKey: this.provider.apiKey,
       url: this.provider.apiBase || this.defaultApiBase,
+      headers: this.provider.config?.headers,
     } as OpenAICompatibleConfig
 
     return createOpenAI({

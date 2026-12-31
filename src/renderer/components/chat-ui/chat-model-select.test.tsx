@@ -55,7 +55,10 @@ describe('ChatModelSelect controlled value', () => {
     getAvailableModels.mockResolvedValue(providers);
     Object.defineProperty(window, 'electron', {
       configurable: true,
-      value: { providers: { getAvailableModels } },
+      value: {
+        providers: { getAvailableModels },
+        ipcRenderer: { on: jest.fn(() => jest.fn()) },
+      },
     });
   });
 

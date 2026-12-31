@@ -472,6 +472,31 @@
     "empty_projects": "No projects yet",
     "empty_project_chats": "No project chats yet"
   },
+  "auth": {
+    "sign_in": "Sign in",
+    "sign_out": "Sign out",
+    "signing_in": "Signing in…",
+    "signing_out": "Signing out…",
+    "sign_in_title": "Sign in to {{name}}",
+    "sign_in_description": "Sign in with your account and password.",
+    "account": "Account",
+    "account_placeholder": "Email or username",
+    "password": "Password",
+    "password_placeholder": "Enter your password",
+    "cancel": "Cancel",
+    "required": "Enter your account and password",
+    "sign_in_failed": "Sign in failed. Check your account and password.",
+    "profile": "Profile",
+    "profile_signed_out": "Sign in to view and update your profile.",
+    "name": "Name",
+    "email": "Email",
+    "username": "Username",
+    "name_required": "Name cannot be empty",
+    "save_profile": "Save profile",
+    "saving": "Saving…",
+    "profile_saved": "Profile saved",
+    "update_failed": "Failed to save profile"
+  },
   "personality": {
     "presets": {
       "pragmatic_engineer": {

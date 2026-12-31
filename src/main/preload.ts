@@ -51,7 +51,14 @@ import {
   CronsChannel,
   RequestLogChannel,
   EvalsChannel,
+  AuthChannel,
 } from '@/types/ipc-channel';
+import type {
+  AuthSession,
+  AuthSignInInput,
+  AuthState,
+  AuthUpdateProfileInput,
+} from '@/types/auth';
 import {
   CreateKnowledgeBase,
   KnowledgeBaseSQLiteImportMode,
@@ -860,6 +867,16 @@ const electronHandler = {
       ipcRenderer.invoke(RequestLogChannel.SetEnabled, enabled),
     getEnabled: (): Promise<boolean> =>
       ipcRenderer.invoke(RequestLogChannel.GetEnabled),
+  },
+  auth: {
+    getState: (): Promise<AuthState> => ipcRenderer.invoke(AuthChannel.GetState),
+    getSession: (): Promise<AuthSession | null> =>
+      ipcRenderer.invoke(AuthChannel.GetSession),
+    signIn: (input: AuthSignInInput): Promise<AuthSession> =>
+      ipcRenderer.invoke(AuthChannel.SignIn, input),
+    signOut: (): Promise<void> => ipcRenderer.invoke(AuthChannel.SignOut),
+    updateProfile: (input: AuthUpdateProfileInput): Promise<AuthSession> =>
+      ipcRenderer.invoke(AuthChannel.UpdateProfile, input),
   },
 };
 

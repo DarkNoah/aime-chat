@@ -11,6 +11,7 @@ import { CheckIcon, Loader2Icon, XIcon } from 'lucide-react';
 import { Spinner } from '../ui/spinner';
 import { SelectLabel } from '../ui/select';
 import { ModelType, Provider, ProviderModel } from '@/types/provider';
+import { AuthChannel, ProviderChannel } from '@/types/ipc-channel';
 import {
   ModelSelector,
   ModelSelectorContent,
@@ -78,8 +79,21 @@ export const ChatModelSelect = React.forwardRef<
       }
     };
     getAvailableModels();
+    const refresh = () => {
+      getAvailableModels();
+    };
+    const unsubscribeAuth = window.electron.ipcRenderer.on(
+      AuthChannel.Changed,
+      refresh,
+    );
+    const unsubscribeProviders = window.electron.ipcRenderer.on(
+      ProviderChannel.Changed,
+      refresh,
+    );
     return () => {
       cancelled = true;
+      unsubscribeAuth();
+      unsubscribeProviders();
     };
   }, [type]);
 

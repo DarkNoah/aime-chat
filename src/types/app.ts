@@ -81,6 +81,8 @@ export class AppInfo {
   themeConfig: ThemeConfig;
   themeBackgroundLocks: ThemeBackgroundLocks;
   featureFlags: FeatureFlags;
+  /** True when AUTH_BASE_URL is configured and login is available. */
+  authEnabled: boolean;
   /** Branded logo resolved from the APP_LOGO asset path, when configured. */
   logo?: string;
   shouldUseDarkColors: boolean;

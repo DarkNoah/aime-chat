@@ -36,6 +36,7 @@ import { initCrashReporter } from './app/crash-reporter';
 import { requestLogManager } from './app/request-logs';
 import { evalsManager } from './evals';
 import { createStartupWindow, StartupWindowController } from './startup-window';
+import { authManager } from './auth';
 
 // process.env.DEFAULT_AGENT = undefined;
 // process.env.DEFAULT_MODEL = undefined;
@@ -60,10 +61,15 @@ import { createStartupWindow, StartupWindowController } from './startup-window';
 // process.env.DISABLE_CRONS = "true";
 // process.env.DISABLE_KNOWLEDGE_BASE = "true";
 // process.env.DISABLE_AGENTS = "true";
+
+// Better Auth 服务地址。配置后启用账号密码登录、登出和个人资料；未配置则不显示登录入口
+// process.env.AUTH_BASE_URL = "http://localhost:3000";
+
 process.env.DEFAULT_OCR_MODEL = 'local/PP-OCRv6-structure_small';
 process.env.API_SERVER_ENABLED = 'true';
 process.env.TLS_REJECT_UNAUTHORIZED = 'false';
 initCrashReporter();
+authManager.setup();
 
 // process.env.DEFAULT_PROVIDER_ID = "openai"
 // process.env.DEFAULT_PROVIDER_NAME = "OpenAI"
@@ -134,6 +140,12 @@ const criticalStartupTasks: StartupTask[] = [
     label: '正在应用工作区设置',
     labelEn: 'Applying workspace settings',
     run: () => appManager.init(),
+  },
+  {
+    id: 'auth',
+    label: '正在恢复登录状态',
+    labelEn: 'Restoring the signed-in session',
+    run: () => authManager.init(),
   },
   {
     id: 'mastra',

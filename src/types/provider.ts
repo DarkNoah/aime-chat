@@ -7,6 +7,9 @@ export interface Provider {
   apiKey?: string;
   hasChatModel?: boolean;
   config?: Record<string, any>;
+  isActive?: boolean;
+  isStatic?: boolean;
+  readOnly?: boolean;
 }
 
 export interface ProviderModel {

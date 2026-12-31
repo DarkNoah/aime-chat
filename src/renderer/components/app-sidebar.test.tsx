@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { AppSidebar } from './app-sidebar';
 
@@ -15,6 +15,14 @@ jest.mock('react-router-dom', () => ({
 }));
 
 let mockFeatureFlags: Record<string, boolean> = {};
+let mockAuthEnabled = false;
+let mockAuthUser: {
+  name: string;
+  email: string;
+  image?: string | null;
+} | null = null;
+const mockOpenLogin = jest.fn();
+const mockSignOut = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('../hooks/use-global', () => ({
   useGlobal: () => ({
@@ -23,7 +31,17 @@ jest.mock('../hooks/use-global', () => ({
       version: '0.0.0',
       isPackaged: true,
       featureFlags: mockFeatureFlags,
+      authEnabled: mockAuthEnabled,
     },
+  }),
+}));
+
+jest.mock('../hooks/use-auth', () => ({
+  useAuth: () => ({
+    enabled: mockAuthEnabled,
+    user: mockAuthUser,
+    openLogin: mockOpenLogin,
+    signOut: mockSignOut,
   }),
 }));
 
@@ -68,7 +86,9 @@ jest.mock('./ui/sidebar', () => ({
   SidebarFooter: ({ children }: React.PropsWithChildren) => (
     <footer>{children}</footer>
   ),
-  SidebarGroup: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  SidebarGroup: ({ children }: React.PropsWithChildren) => (
+    <div>{children}</div>
+  ),
   SidebarGroupContent: ({ children }: React.PropsWithChildren) => (
     <div>{children}</div>
   ),
@@ -80,7 +100,9 @@ jest.mock('./ui/sidebar', () => ({
     children,
     isActive,
     ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & { isActive?: boolean }) => (
+  }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+    isActive?: boolean;
+  }) => (
     <button type="button" {...props}>
       {children}
     </button>
@@ -94,6 +116,10 @@ jest.mock('./ui/sidebar', () => ({
 describe('AppSidebar', () => {
   beforeEach(() => {
     mockFeatureFlags = {};
+    mockAuthEnabled = false;
+    mockAuthUser = null;
+    mockOpenLogin.mockClear();
+    mockSignOut.mockClear();
     renderedNavTitles.length = 0;
   });
 
@@ -148,5 +174,47 @@ describe('AppSidebar', () => {
     expect(screen.queryByTestId('projects-list')).not.toBeInTheDocument();
     expect(screen.queryByText('common.project')).not.toBeInTheDocument();
     expect(screen.getByTestId('threads-list')).toBeInTheDocument();
+  });
+
+  it('hides login when auth is not configured', () => {
+    render(<AppSidebar />);
+
+    expect(screen.queryByText('auth.sign_in')).not.toBeInTheDocument();
+    expect(screen.queryByText('auth.sign_out')).not.toBeInTheDocument();
+  });
+
+  it('shows login when auth is configured and the user is signed out', () => {
+    mockAuthEnabled = true;
+
+    render(<AppSidebar />);
+
+    expect(screen.getByText('auth.sign_in')).toBeInTheDocument();
+    expect(screen.queryByText('auth.sign_out')).not.toBeInTheDocument();
+  });
+
+  it('shows profile and sign out when the user is signed in', async () => {
+    mockAuthEnabled = true;
+    mockAuthUser = { name: 'Ada', email: 'ada@example.com' };
+
+    render(<AppSidebar />);
+
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('auth.sign_out')).not.toBeInTheDocument();
+    expect(screen.queryByText('auth.sign_in')).not.toBeInTheDocument();
+
+    const footerText = screen.getByRole('contentinfo').textContent || '';
+    expect(footerText.indexOf('sidebar.settings')).toBeLessThan(
+      footerText.indexOf('Ada'),
+    );
+    expect(footerText.indexOf('Ada')).toBeLessThan(footerText.indexOf('0.0.0'));
+
+    fireEvent.keyDown(screen.getByRole('button', { name: /Ada/ }), {
+      key: 'Enter',
+    });
+
+    expect(await screen.findByText('auth.profile')).toBeInTheDocument();
+    expect(screen.getByText('auth.sign_out')).toBeInTheDocument();
+    expect(screen.getByText('ada@example.com')).toBeInTheDocument();
   });
 });

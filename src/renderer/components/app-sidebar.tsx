@@ -27,6 +27,9 @@ import {
   IconClock,
   IconDownload,
   IconChartHistogram,
+  IconLogin,
+  IconLogout,
+  IconUser,
   type Icon,
 } from '@tabler/icons-react';
 // import { NavMain } from '@/app/(pages)/nav-main';
@@ -57,6 +60,15 @@ import { cn } from '../lib/utils';
 import { useUpdateState } from '../hooks/use-update-state';
 import { AppLogo } from './app-logo';
 import { ScrollArea } from './ui/scroll-area';
+import { useAuth } from '../hooks/use-auth';
+import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { appInfo } = useGlobal();
@@ -64,6 +76,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const navigate = useNavigate();
   const location = useLocation();
   const updateState = useUpdateState();
+  const { enabled: authEnabled, user, openLogin, signOut } = useAuth();
   const isCompactWindow = appInfo?.windowMode?.current === 'compact';
   const featureFlags = appInfo?.featureFlags;
   const projectsDisabled = featureFlags?.projectsDisabled ?? false;
@@ -219,6 +232,83 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               {t('sidebar.settings')}
             </SidebarMenuButton>
           </SidebarMenuItem>
+          {authEnabled && !user ? (
+            <SidebarMenuItem className="flex flex-row gap-2">
+              <SidebarMenuButton
+                tooltip={t('auth.sign_in')}
+                onClick={openLogin}
+                className="cursor-pointer"
+              >
+                <IconLogin></IconLogin>
+                {t('auth.sign_in')}
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
+          {authEnabled && user ? (
+            <SidebarMenuItem>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <SidebarMenuButton
+                    tooltip={user.name || user.email || t('auth.profile')}
+                    isActive={location.pathname.startsWith('/profile')}
+                    className="cursor-pointer data-[state=open]:bg-sidebar-accent"
+                  >
+                    <Avatar className="size-5">
+                      {user.image ? (
+                        <AvatarImage src={user.image} alt={user.name} />
+                      ) : null}
+                      <AvatarFallback className="text-[10px]">
+                        <IconUser size={12} />
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="truncate">
+                      {user.name || user.email || t('auth.profile')}
+                    </span>
+                  </SidebarMenuButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" className="w-56">
+                  <div className="flex items-center gap-2 px-2 py-1.5">
+                    <Avatar className="size-8">
+                      {user.image ? (
+                        <AvatarImage src={user.image} alt={user.name} />
+                      ) : null}
+                      <AvatarFallback>
+                        {(user.name || user.email || '?')
+                          .slice(0, 1)
+                          .toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">
+                        {user.name || t('auth.profile')}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        {user.email}
+                      </div>
+                    </div>
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onSelect={() => navigate('/profile')}
+                  >
+                    <IconUser />
+                    {t('auth.profile')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    variant="destructive"
+                    onSelect={() => {
+                      signOut().catch(() => undefined);
+                    }}
+                  >
+                    <IconLogout />
+                    {t('auth.sign_out')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SidebarMenuItem>
+          ) : null}
           <span className={cn(isCompactWindow && 'hidden')}>
             {appInfo?.version}
           </span>

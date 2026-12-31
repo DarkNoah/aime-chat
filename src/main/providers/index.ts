@@ -58,6 +58,7 @@ import {
   findCatalogModelInfo,
 } from '@/utils/unmatched-model-defaults';
 import { getModelsCatalog } from './models-catalog';
+import { hubModels, isHubProviderId } from './hub-models';
 
 class ProvidersManager extends BaseManager {
   repository: Repository<Providers>;
@@ -151,8 +152,23 @@ class ProvidersManager extends BaseManager {
 
   @channel(ProviderChannel.Get)
   public async get(id: string): Promise<Provider> {
+    if (isHubProviderId(id)) {
+      await hubModels.ensureSynced();
+      const hubProvider = hubModels.toProvider();
+      if (!hubProvider) {
+        throw new Error('Provider not found');
+      }
+      return hubProvider;
+    }
     const provider = await this.repository.findOne({ where: { id } });
     return provider;
+  }
+
+  private assertMutableProvider(id: string) {
+    if (isHubProviderId(id)) {
+      throw new Error('This provider cannot be modified');
+    }
+    return id;
   }
 
   @channel(ProviderChannel.GetList)
@@ -224,6 +240,13 @@ class ProvidersManager extends BaseManager {
     //     isActive: true,
     //   });
     // }
+    if (!filter?.tags?.length) {
+      await hubModels.ensureSynced();
+      const hubProvider = hubModels.toProvider();
+      if (hubProvider) {
+        proviers.unshift(hubProvider);
+      }
+    }
     return proviers;
   }
 
@@ -307,10 +330,12 @@ class ProvidersManager extends BaseManager {
 
   @channel(ProviderChannel.Delete)
   public async deleteProviders(id: string): Promise<void> {
+    this.assertMutableProvider(id);
     await this.repository.delete(id);
   }
   @channel(ProviderChannel.Update)
   public async updateProviders(id: string, data: any): Promise<void> {
+    this.assertMutableProvider(id);
     // const providerData = await this.repository.findOne({ where: { id } });
     const provider = await this.getProvider(id);
     if (
@@ -330,6 +355,7 @@ class ProvidersManager extends BaseManager {
 
   @channel(ProviderChannel.UpdateModels)
   public async updateModels(id: string, data: ProviderModel[]): Promise<void> {
+    this.assertMutableProvider(id);
     const providerData = await this.repository.findOne({ where: { id } });
     await this.repository.update(id, {
       models: data.map((x) => {
@@ -370,6 +396,14 @@ class ProvidersManager extends BaseManager {
 
   @channel(ProviderChannel.GetModelList)
   public async getModels(id: string): Promise<any> {
+    if (isHubProviderId(id)) {
+      await hubModels.sync();
+      const error = hubModels.getLastError();
+      if (error) {
+        throw new Error(error);
+      }
+      return hubModels.getModels();
+    }
     const providerData = await this.repository.findOne({ where: { id } });
     const savedModels: Array<{
       id: string;
@@ -561,6 +595,24 @@ class ProvidersManager extends BaseManager {
             };
           })
           .sort((a, b) => b.name.localeCompare(a.name)),
+      });
+    }
+
+    await hubModels.ensureSynced();
+    const hubProvider = hubModels.toProvider();
+    if (hubProvider?.models?.length) {
+      output.unshift({
+        id: hubProvider.id,
+        name: hubProvider.name,
+        type: hubProvider.type,
+        models: hubProvider.models
+          .filter((model) => model.isActive)
+          .map((model) => ({
+            id: `${hubProvider.id}/${model.id}`,
+            name: model.name || model.id,
+            providerType: hubProvider.type,
+            isActive: true,
+          })),
       });
     }
 
@@ -972,6 +1024,14 @@ class ProvidersManager extends BaseManager {
     }
 
 
+    if (isHubProviderId(_id)) {
+      await hubModels.ensureSynced();
+      const hubProvider = hubModels.toProviderEntity();
+      if (hubProvider) {
+        return new OpenAIProvider(hubProvider);
+      }
+    }
+
     const provider = await this.repository.findOneBy({ id: _id });
     if (!provider) {
       if (_id === ProviderType.LOCAL) {
@@ -1025,6 +1085,22 @@ class ProvidersManager extends BaseManager {
   public async getModelInfo(_modelId: string) {
     if (!_modelId) return undefined;
     const providerId = _modelId.split('/')[0];
+    if (isHubProviderId(providerId)) {
+      await hubModels.ensureSynced();
+      const modelId = _modelId.substring(providerId.length + 1);
+      const savedModel = hubModels
+        .getModels()
+        .find((model) => model.id === modelId);
+      if (!savedModel) {
+        throw new Error('Provider not found');
+      }
+      return {
+        providerId,
+        modelId,
+        modelInfo: applyUnmatchedModelDefaultsIfNeeded(savedModel, false),
+        providerType: savedModel.providerType,
+      };
+    }
     const provider = await this.repository.findOne({
       where: { id: providerId },
     });

@@ -41,6 +41,7 @@ import {
   ProviderTypeList,
   ProviderType,
 } from '@/types/provider';
+import { AuthChannel, ProviderChannel } from '@/types/ipc-channel';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -261,6 +262,22 @@ function Providers() {
     };
     getProviderTypeList();
     refreshProviders();
+    const unsubscribeAuth = window.electron.ipcRenderer.on(
+      AuthChannel.Changed,
+      () => {
+        refreshProviders();
+      },
+    );
+    const unsubscribeProviders = window.electron.ipcRenderer.on(
+      ProviderChannel.Changed,
+      () => {
+        refreshProviders();
+      },
+    );
+    return () => {
+      unsubscribeAuth();
+      unsubscribeProviders();
+    };
   }, []);
 
   const openCreate = () => {
@@ -662,10 +679,12 @@ function Providers() {
             </ItemContent>
             <ItemActions>
               <div className="col-span-3 flex items-center justify-end gap-2">
-                <Switch
-                  checked={(p as any).isActive as boolean}
-                  onCheckedChange={(v) => toggleActive(p.id, !!v)}
-                />
+                {!p.readOnly && (
+                  <Switch
+                    checked={!!p.isActive}
+                    onCheckedChange={(v) => toggleActive(p.id, !!v)}
+                  />
+                )}
 
                 <Button
                   className="cursor-pointer"
@@ -678,22 +697,26 @@ function Providers() {
                   {t('common.model')}
                 </Button>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openEdit(p)}
-                  disabled={p.isStatic}
-                >
-                  <Edit></Edit>
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => askRemoveProvider(p.id, p.name)}
-                  disabled={p.isStatic}
-                >
-                  <Trash />
-                </Button>
+                {!p.readOnly && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEdit(p)}
+                      disabled={p.isStatic}
+                    >
+                      <Edit></Edit>
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => askRemoveProvider(p.id, p.name)}
+                      disabled={p.isStatic}
+                    >
+                      <Trash />
+                    </Button>
+                  </>
+                )}
               </div>
             </ItemActions>
           </Item>
@@ -1008,10 +1031,12 @@ function Providers() {
                   })}
                 </InputGroupAddon>
               </InputGroup>
-              <Button variant="outline" onClick={openAddModel}>
-                <Plus />
-                {t('providers.add_model')}
-              </Button>
+              {!editProvider?.readOnly && (
+                <Button variant="outline" onClick={openAddModel}>
+                  <Plus />
+                  {t('providers.add_model')}
+                </Button>
+              )}
             </div>
           </SheetHeader>
           {getModelsError && (
@@ -1090,55 +1115,57 @@ function Providers() {
                                 </div>
                               </Field>
                             </ItemContent>
-                            <ItemActions>
-                              <div className="col-span-3 flex items-center gap-2">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => openModelEditor(m)}
-                                >
-                                  <Edit className="h-4 w-4" />
-                                  {t('common.edit')}
-                                </Button>
-                                <Switch
-                                  checked={!!m.isActive}
-                                  onCheckedChange={(v) =>
-                                    setModels((list) => {
-                                      return list.map((it) => {
-                                        if (it.id !== m.id) {
-                                          return it;
-                                        }
-                                        const nextModel = {
-                                          ...it,
-                                          isActive: !!v,
-                                        };
-                                        if (!v || !catalogReady) {
-                                          return nextModel;
-                                        }
-                                        return applyUnmatchedModelDefaultsIfNeeded(
-                                          nextModel,
-                                          !!findCatalogModelInfo(
-                                            modelsData,
-                                            editProvider?.type,
-                                            it.id,
-                                          ),
-                                        );
-                                      });
-                                    })
-                                  }
-                                />
-                                {m.isCustom && (
+                            {!editProvider?.readOnly && (
+                              <ItemActions>
+                                <div className="col-span-3 flex items-center gap-2">
                                   <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => removeCustomModel(m.id)}
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openModelEditor(m)}
                                   >
-                                    <Trash className="h-4 w-4" />
+                                    <Edit className="h-4 w-4" />
+                                    {t('common.edit')}
                                   </Button>
-                                )}
-                              </div>
-                            </ItemActions>
+                                  <Switch
+                                    checked={!!m.isActive}
+                                    onCheckedChange={(v) =>
+                                      setModels((list) => {
+                                        return list.map((it) => {
+                                          if (it.id !== m.id) {
+                                            return it;
+                                          }
+                                          const nextModel = {
+                                            ...it,
+                                            isActive: !!v,
+                                          };
+                                          if (!v || !catalogReady) {
+                                            return nextModel;
+                                          }
+                                          return applyUnmatchedModelDefaultsIfNeeded(
+                                            nextModel,
+                                            !!findCatalogModelInfo(
+                                              modelsData,
+                                              editProvider?.type,
+                                              it.id,
+                                            ),
+                                          );
+                                        });
+                                      })
+                                    }
+                                  />
+                                  {m.isCustom && (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-destructive hover:text-destructive"
+                                      onClick={() => removeCustomModel(m.id)}
+                                    >
+                                      <Trash className="h-4 w-4" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </ItemActions>
+                            )}
                           </Item>
                         );
                       })}
@@ -1146,9 +1173,11 @@ function Providers() {
                   )}
                 </div>
               </ScrollArea>
-              <SheetFooter className="gap-2">
-                <Button onClick={saveModels}>{t('common.save')}</Button>
-              </SheetFooter>
+              {!editProvider?.readOnly && (
+                <SheetFooter className="gap-2">
+                  <Button onClick={saveModels}>{t('common.save')}</Button>
+                </SheetFooter>
+              )}
             </>
           )}
         </SheetContent>
